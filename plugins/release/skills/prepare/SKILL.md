@@ -60,8 +60,8 @@ history would be a guess.
 Add `--path <dir>` when the thing being released is a subtree rather than the
 repository: a plugin in a monorepo, a package in a workspace. The range then
 covers only the commits that touched it, the entry lands in
-`<dir>/CHANGELOG.md`, and the scratch file is its own. A subtree is usually
-versioned on its own rather than tagged, so pass `--since` with it.
+`<dir>/CHANGELOG.md`, and the scratch file is its own. The reader takes the previous release from the project's declared tag namespace.
+Use `--since` when an explicit baseline is needed.
 
 A repository can keep both: one changelog per released thing and another for
 itself. They are drafted separately and nothing reconciles them. The

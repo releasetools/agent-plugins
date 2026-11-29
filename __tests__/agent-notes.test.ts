@@ -841,6 +841,31 @@ describe("one change, from the branch it is on", () => {
     ).toContain("Docket reads a second line.");
   });
 
+  it("withholds the changelog entry when a legacy project has no tag namespace", () => {
+    const root = repository();
+    declare(
+      root,
+      "projects:\n  - path: [plugins/docket, plugins/other]\n    manifest: plugin.json\n    changelog: CHANGELOG.md\n",
+    );
+    project(root, "1.0.0", "## 1.0.0\nReleased.\n");
+    fs.mkdirSync(path.join(root, "plugins/other"), { recursive: true });
+    commit(root, "feat: project", {
+      "plugins/other/plugin.json": '{"version":"1.0.0"}',
+    });
+    git(root, ["tag", "docket/v1.0.0"]);
+    branch(root);
+    commit(root, "feat: file", { "plugins/docket/file": "text" });
+    const result = json(
+      root,
+      ["note", "--base", "main", "--stdin"],
+      "New work.\n",
+    );
+    expect(result.wrote).toEqual([]);
+    expect(result.skipped[0].why).toMatch(/namespace/);
+    expect(
+      fs.readFileSync(path.join(root, "plugins/docket/CHANGELOG.md"), "utf8"),
+    ).toBe("## 1.0.0\nReleased.\n");
+  });
   it("refuses to write into a version that is already released, and says what to bump to", () => {
     const root = repository();
     declare(
@@ -849,7 +874,7 @@ describe("one change, from the branch it is on", () => {
     );
     project(root, "0.1.0", "# docket\n\n## 0.1.0 - 2026-09-01\n\nFirst.\n");
     commit(root, "feat: the project", {});
-    git(root, ["tag", "docket/v0.1.0"]);
+    git(root, ["tag", "v0.1.0"]);
     branch(root);
     commit(root, "feat(docket): a second line", {
       "plugins/docket/skills/x.md": "# x\n",
@@ -960,7 +985,7 @@ describe("a stacked pull request", () => {
     const root = repository();
     declare(
       root,
-      "projects:\n  - path:\n      - plugins/p1\n      - plugins/p2\n    manifest: plugin.json\n    changelog: CHANGELOG.md\n",
+      "projects:\n  - path:\n      - plugins/p1\n      - plugins/p2\n    manifest: plugin.json\n    changelog: CHANGELOG.md\n    tag: '{project}/v{version}'\n",
     );
     const at = (name: string, version: string) => ({
       [`plugins/${name}/plugin.json`]: `${JSON.stringify({ version })}\n`,
@@ -1308,4 +1333,24 @@ describe("one subtree at a time", () => {
     expect(result.code).toBe(2);
     expect(result.err).toContain("is not there");
   });
+});
+
+it("selects the declared project's release across overlapping versions", () => {
+  const root = repository();
+  declare(
+    root,
+    "projects:\n  - path: [plugins/mutex, plugins/release]\n    manifest: plugin.json\n    tag: '{project}/v{version}'\n",
+  );
+  commit(root, "feat: release", {
+    "plugins/release/plugin.json": '{"version":"1.1.0"}',
+  });
+  git(root, ["tag", "release/v1.1.0"]);
+  commit(root, "feat: mutex", {
+    "plugins/mutex/plugin.json": '{"version":"9.0.0"}',
+  });
+  git(root, ["tag", "mutex/v9.0.0"]);
+  expect(notes.previousRelease(root, "plugins/release").tag).toBe(
+    "release/v1.1.0",
+  );
+  expect(() => notes.previousRelease(root)).toThrow(/--path/);
 });

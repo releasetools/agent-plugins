@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.9.0 - 2026-11-29
+
+### Added
+
+`/release:tag` publishes signed project tags at their confirmed merge commits when `release.tagging` is `after-merge`. It can also audit untagged versions over an explicit release history range.
+
 ## 0.8.1 - 2026-11-23
 
 ### Fixed

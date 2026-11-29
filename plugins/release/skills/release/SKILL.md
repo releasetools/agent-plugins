@@ -55,6 +55,20 @@ release:
 | `trigger`  | what starts `publish`: `tag`, `dispatch`, or a list of both | `tag`                              |
 | `registry` | a URL that must 404 before releasing                        | none                               |
 
+Read `release.tagging` before preparing the release. Its default is
+`manual`. For `after-merge`, use the bundled `tag` skill on the confirmed
+merge instead of step 5. For `workflow`, observe the named workflow or use
+the dispatch procedure only when the user requested dispatch. Never create
+a tag directly under workflow ownership.
+
+For every tagging policy, resolve the selected project's declared
+tag template first. The `rt release::prechecks` and dispatch commands below
+support the root `v{version}` form. Stop before preparation if the selected
+namespace needs a different tag, or a multi-project declaration leaves it
+unspecified. Multi-project dispatch requires a project path in the workflow
+inputs. The dispatch command below accepts only version and commit, so it
+cannot dispatch a multi-project release, including one with a root tag.
+
 Under `tag`, step 5 signs and pushes the tag and the push starts `publish`.
 Under `dispatch`, step 5 runs `publish` with the version and the release
 commit, and the workflow creates the tag, on that commit or on a built one
@@ -67,8 +81,8 @@ rules 24 to 29 say what each refuses.
 distribution as the registry knows it, which is not always the repository's
 name or the package a reader imports.
 
-The release tag is `v<version>`, as defined by the conventions. There is no
-tag-shape setting in `.releasetools.yaml`.
+The full release procedure supports `v{version}`. The separate `tag` skill
+publishes declared project-prefixed tags for confirmed after-merge releases.
 
 A repository declaring several projects releases one of them at a time. Take
 the one the user named, as `--path <dir>` or in words, and ask when they named
@@ -110,6 +124,18 @@ including a checkout ahead of the remote. A failed fetch stops the release.
 Now read `.releasetools.yaml` in the main checkout and resolve `<branch>`.
 Configuration in an unrelated feature worktree does not select the release.
 
+Resolve `../../bin/agent-tags.mjs` relative to this skill as `<tag-helper>`.
+Check the selected project against that same main checkout before creating
+the release worktree or running prechecks. Use the declared project path
+(`.` for the root). Include `--dispatch` whenever this release will
+dispatch the workflow, whether selected by configuration or by request.
+A later choice to dispatch requires repeating this check with `--dispatch`.
+
+```bash
+cd "<main-worktree>"
+node "<tag-helper>" check-project "<path>" [--dispatch]
+```
+
 For a release from the default branch, `<publication-worktree>` is the
 existing main checkout. For another release branch, create a separate
 publication worktree at an unused path outside main:
@@ -120,7 +146,7 @@ git worktree add --detach "<publication-worktree>" "refs/remotes/origin/<branch>
 
 For a resumed nondefault release, reuse its separate publication worktree
 only when it belongs to this release and is clean. Never borrow another
-agent's worktree. Run the prechecks from the selected publication checkout:
+agent's worktree.
 
 ```bash
 cd "<publication-worktree>"

@@ -290,14 +290,32 @@ export function previousTag(cwd) {
  * where the last release was. A repository with no version tag at all falls
  * back to the nearest tag HEAD contains. Null with no tags.
  */
-export function previousRelease(cwd) {
-  const found = newestReleaseTag((args) => {
-    const result = spawnSync("git", args, { cwd, encoding: "utf8" });
-    return { status: result.status ?? 1, stdout: result.stdout ?? "" };
-  });
+export function previousRelease(cwd, project = null) {
+  const groups = readConfig(cwd).groups;
+  const prefixes = projectTagPrefixes(groups);
+  const declaredPaths = new Set(groups.flatMap((group) => group.path));
+  const prefix =
+    project === null && declaredPaths.size === 1
+      ? prefixes.values().next().value
+      : prefixes.get(project ?? "");
+  if (groups.length && prefix === undefined)
+    throw new HelperError(
+      "No declared tag namespace for " +
+        (project ?? "the selected project") +
+        ". Pass --path <project> or --since <commit>.",
+    );
+  const found = newestReleaseTag(
+    (args) => {
+      const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+      return { status: result.status ?? 1, stdout: result.stdout ?? "" };
+    },
+    "HEAD",
+    prefix ?? "",
+  );
   if (found !== null) {
     return { tag: found.tag, base: found.commit, skipped: found.skipped };
   }
+  if (prefix !== undefined) return null;
   const nearest = previousTag(cwd);
   return nearest ? { tag: nearest, base: nearest, skipped: [] } : null;
 }
@@ -552,6 +570,7 @@ const {
   IGNORED,
   MISSPELLED,
   newestReleaseTag,
+  projectTagPrefixes,
   parseYaml,
   settingsFrom,
 } = createRequire(import.meta.url)("./releasetools-config.cjs");
@@ -600,8 +619,10 @@ export function readConfig(cwd) {
 
   return {
     found: declared.projects.length > 0,
+    release: declared.release,
     groups: declared.projects.map((group) => ({
       path: group.path,
+      tag: group.tag,
       manifest: group.manifest,
       changelog: group.changelog ?? null,
       bump: group.bump ?? null,
@@ -621,6 +642,7 @@ export function readConfig(cwd) {
  */
 export function projectsIn(root, config) {
   const found = new Map();
+  const prefixes = projectTagPrefixes(config.groups);
   for (const group of config.groups) {
     for (const declared of group.path) {
       const directory = declared
@@ -641,6 +663,7 @@ export function projectsIn(root, config) {
         );
         found.set(directory, {
           path: directory,
+          prefix: prefixes.get(directory),
           label: directory === "" ? path.basename(root) : directory,
           changelog: group.changelog,
           bump: group.bump ?? null,
@@ -1055,7 +1078,7 @@ function commandCommits(shared) {
   const { cwd, since, subtree, stdout } = shared;
   const previous = since
     ? { tag: since, base: since, skipped: [] }
-    : previousRelease(cwd);
+    : previousRelease(cwd, subtree);
   if (previous && previous.base === null) {
     throw new HelperError(
       `no version tag leads back to a commit HEAD contains: ${previous.skipped.join(", ")} ` +
@@ -1207,14 +1230,11 @@ function scope(shared) {
 
 /** Whether a tag already names this version, in either shape the format allows. */
 function isReleased(cwd, project, version) {
-  const name = project.path === "" ? null : project.path.split("/").pop();
-  const shapes = [
-    `v${version}`,
-    version,
-    ...(name ? [`${name}/v${version}`] : []),
-  ];
-  const found = git(["tag", "--list", ...shapes], { cwd, allowFailure: true });
-  return (found ?? "").trim() !== "";
+  if (project.prefix === undefined) return null;
+  return (
+    git(["tag", "--list", project.prefix + "v" + version], { cwd }).trim() !==
+    ""
+  );
 }
 
 function commandChange(shared) {
@@ -1361,6 +1381,8 @@ function refuses(project, entryPerChange, note) {
   if (project.version === null) {
     return project.unreadable ?? "declares no version";
   }
+  if (project.released === null)
+    return "The project has no declared tag namespace to verify this version";
   if (project.released) {
     const asks = project.asksFor ? `, which asks for ${project.asksFor}` : "";
     return `${project.version} is already released${asks}. Bump it, then run this again`;
@@ -1557,8 +1579,7 @@ A release, from the changes that went into it:
       On 'commits' and 'section': draft for one subtree instead of the whole
       repository. The range covers only commits touching it, the entry lands
       in <dir>/CHANGELOG.md, and the scratch file is its own, so a subtree
-      draft and a repository draft can be in flight at once. A subtree is
-      usually versioned on its own rather than tagged, so pass --since too.
+      draft and a repository draft can be in flight at once. By default the reader uses the project's declared tag namespace.
       On 'change' and 'note': the one project to act on, rather than every
       project this branch touched.
 

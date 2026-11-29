@@ -32,14 +32,15 @@ Antigravity installs every plugin in this repository; Hermes installs `release`.
 
 Use `/release:<skill>` in Claude Code and `$release:<skill>` in Codex.
 
-| Skill       | Arguments                                                | What it does                                                 |
-| ----------- | -------------------------------------------------------- | ------------------------------------------------------------ |
-| `write`     | `[--pr <number>] [--base <ref>] [--path <dir>] [--none]` | Write this change's note into the pull request and changelog |
-| `prepare`   | `<version> [--path <dir>] [--at <rev>]`                  | Collate a release's changelog entry                          |
-| `release`   | `<version> [--path <dir>]`                               | Run a release through publication                            |
-| `init-repo` | `[tag \| dispatch \| both]`                              | Configure the publish workflow through a pull request        |
-| `preflight` | `[user \| project]`                                      | Configure Claude Code permissions for publishing             |
-| `help`      |                                                          | List the skills and their requirements                       |
+| Skill       | Arguments                                                | What it does                                                     |
+| ----------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
+| `write`     | `[--pr <number>] [--base <ref>] [--path <dir>] [--none]` | Write this change's note into the pull request and changelog     |
+| `prepare`   | `<version> [--path <dir>] [--at <rev>]`                  | Collate a release's changelog entry                              |
+| `tag`       | `plan`, `publish`, or `missing` with exact commit IDs    | Plan and publish confirmed release tags or audit a history range |
+| `release`   | `<version> [--path <dir>]`                               | Run a release through publication                                |
+| `init-repo` | `[tag \| dispatch \| both]`                              | Configure the publish workflow through a pull request            |
+| `preflight` | `[user \| project]`                                      | Configure the selected client’s publishing permissions           |
+| `help`      |                                                          | List the skills and their requirements                           |
 
 Asking for a release in plain words, such as "cut a release, version 1.2.3",
 runs `release`. `init-repo` and `preflight` run only when called by name.
@@ -70,8 +71,10 @@ refuses to push the tag, since the push publishes. `/release:preflight user`
 adds [the rules that let it through](skills/preflight/rules.json) to
 `~/.claude/settings.json`, and `/release:preflight project` to the
 repository's `.claude/settings.json`, which reaches every machine that clones
-it once committed. It shows every missing line and asks first, and configures
-Claude Code alone.
+it once committed. It shows every missing line and asks first.
+In Codex, `$release:preflight` prepares a rule scoped to the installed
+helper’s absolute path and its `publish --commit` command. Reinstall the
+rule when a plugin upgrade changes that path.
 
 ## What it needs
 
@@ -120,8 +123,14 @@ Under `dispatch` it runs `publish` with the version and the release commit, and
 the workflow creates the tag. `/release:init-repo` declares which, and changes the
 publish workflow to match.
 
-The release tag is `v<version>`, as defined by the conventions. There is no
-tag-shape setting in `.releasetools.yaml`.
+Projects declare tag templates in `.releasetools.yaml`. The full `release`
+procedure supports the root template `v{version}` for every policy. Full
+release dispatch requires a single declared project because the workflow
+inputs identify only the version and commit. The
+`tag` skill also publishes project-prefixed tags for confirmed after-merge
+commits. When a GitHub workflow publishes on tag push, one atomic push
+can create at most three new tags. Existing remote tags do not count.
+[GitHub Actions push events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push)
 
 `bump` is the command the project declares for setting its version, which every
 ecosystem ships: `uv version {version}`, `npm version {version}
@@ -211,8 +220,7 @@ guessed from the prose.
 `--path <dir>` releases a subtree: a plugin in a monorepo, a package in a
 workspace. The range covers only the commits that touched it, the entry lands
 in `<dir>/CHANGELOG.md`, and the scratch file is that subtree's own, so a
-subtree draft and a repository draft can be in flight at once. A subtree is
-usually versioned on its own rather than tagged, so pass `--since` with it.
+subtree draft and a repository draft can be in flight at once. The reader uses the project's declared tag namespace. Pass `--since` to select an explicit baseline.
 
 ```shell
 /release:prepare 0.3.0 --path plugins/release
@@ -283,3 +291,27 @@ re-run that workflow, not to re-tag.
 ## License
 
 Apache-2.0. See [LICENSE](./LICENSE).
+
+## Release tagging
+
+| Case                                                           | Required result                                                                         |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| An `after-merge` review changes several plugin versions        | One tag per changed project, all at that merge SHA                                      |
+| Two merged reviews change different plugins                    | Each group uses its own merge SHA                                                       |
+| A version is unchanged                                         | No tag candidate                                                                        |
+| A generated manifest is absent but both client manifests agree | Use the present manifests and identify them in the evidence                             |
+| A feature branch bumps a version twice before squash           | Only the version in the release-branch commit is a candidate                            |
+| A valid tag exists remotely                                    | Skip the tag write. Check any configured publication workflow before reporting success. |
+| A local signed tag remains after a rejected push               | Retry the exact tag without recreating it                                               |
+| A tag has a different target or no valid required signature    | Refuse without replacing it                                                             |
+| The remote changes during publication                          | Atomic push rejects conflicting refs; report the readback                               |
+| Signing, checks, or a pre-push hook fails                      | No successful publication claim; keep the confirmed merge result                        |
+| A workflow owns the tag                                        | No direct tag creation or automatic dispatch by the merge tool                          |
+| `after-merge` history contains several untagged versions       | Return every provable release commit, not only the latest version                       |
+| History or the remote is unavailable                           | Refuse; do not report that nothing is missing                                           |
+| A version bump merges under `manual`                           | Wait for an explicit release request                                                    |
+| A tag starts a publication workflow                            | Report publication pending until the workflow succeeds                                  |
+| A batch merges only some reviews                               | Tag only the confirmed merges                                                           |
+| A merge is queued, pending, or held                            | Create no release tag for that review                                                   |
+| An audit finds older untagged manual versions                  | Report unreleased candidates without publishing them                                    |
+| A template or policy is unsupported or ambiguous               | Refuse before writing tags                                                              |
