@@ -32,15 +32,15 @@ Antigravity installs every plugin in this repository; Hermes installs `release`.
 
 Use `/release:<skill>` in Claude Code and `$release:<skill>` in Codex.
 
-| Skill       | Arguments                                                | What it does                                                     |
-| ----------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
-| `write`     | `[--pr <number>] [--base <ref>] [--path <dir>] [--none]` | Write this change's note into the pull request and changelog     |
-| `prepare`   | `<version> [--path <dir>] [--at <rev>]`                  | Collate a release's changelog entry                              |
-| `tag`       | `plan`, `publish`, or `missing` with exact commit IDs    | Plan and publish confirmed release tags or audit a history range |
-| `release`   | `<version> [--path <dir>]`                               | Run a release through publication                                |
-| `init-repo` | `[tag \| dispatch \| both]`                              | Configure the publish workflow through a pull request            |
-| `preflight` | `[user \| project]`                                      | Configure the selected client’s publishing permissions           |
-| `help`      |                                                          | List the skills and their requirements                           |
+| Skill       | Arguments                                                       | What it does                                                     |
+| ----------- | --------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `write`     | `[--pr <number>] [--base <ref>] [--path <dir>] [--none]`        | Write this change's note into the pull request and changelog     |
+| `prepare`   | `<version> [--path <dir>] [--at <rev>]`                         | Collate a release's changelog entry                              |
+| `tag`       | `impact`, `plan`, `publish`, or `missing` with exact commit IDs | Plan and publish confirmed release tags or audit a history range |
+| `release`   | `<version> [--path <dir>]`                                      | Run a release through publication                                |
+| `init-repo` | `[tag \| dispatch \| both]`                                     | Configure the publish workflow through a pull request            |
+| `preflight` | `[user \| project]`                                             | Configure the selected client’s publishing permissions           |
+| `help`      |                                                                 | List the skills and their requirements                           |
 
 Asking for a release in plain words, such as "cut a release, version 1.2.3",
 runs `release`. `init-repo` and `preflight` run only when called by name.
@@ -73,7 +73,7 @@ adds [the rules that let it through](skills/preflight/rules.json) to
 repository's `.claude/settings.json`, which reaches every machine that clones
 it once committed. It shows every missing line and asks first.
 In Codex, `$release:preflight` prepares a rule scoped to the installed
-helper’s absolute path and its `publish --commit` command. Reinstall the
+helper’s absolute path and its `publish --commit` command. Supply the confirmed target repository as the final `--repository URL` argument. Reinstall the
 rule when a plugin upgrade changes that path.
 
 ## What it needs
@@ -293,6 +293,12 @@ re-run that workflow, not to re-tag.
 Apache-2.0. See [LICENSE](./LICENSE).
 
 ## Release tagging
+
+Before merge, `/release:tag impact --base TARGET_SHA --commit REVIEW_SHA`
+reads the prospective merge tree. For `after-merge`, it compares the declared
+versions with the target commit. A caller can ship a change with unchanged
+versions without publisher permission. The check requires Git 2.38 or newer
+and leaves the checkout and refs untouched.
 
 | Case                                                           | Required result                                                                         |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
