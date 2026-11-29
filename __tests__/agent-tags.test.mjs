@@ -1,0 +1,381 @@
+import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+const helper = fileURLToPath(
+  new URL("../plugins/release/bin/agent-tags.mjs", import.meta.url),
+);
+let cwd;
+function git(...args) {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+}
+function commit() {
+  git("add", ".");
+  git("commit", "--allow-empty", "-qm", "revision");
+  return git("rev-parse", "HEAD");
+}
+function policy(sha) {
+  return JSON.parse(
+    execFileSync(process.execPath, [helper, "policy", "--commit", sha], {
+      cwd,
+      encoding: "utf8",
+    }),
+  );
+}
+beforeEach(() => {
+  cwd = mkdtempSync(path.join(tmpdir(), "tag-policy-"));
+  git("init", "-q");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.invalid");
+  git("config", "commit.gpgSign", "false");
+});
+afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+test("policy reads a reviewed commit and permits unconfigured and legacy manual repositories", () => {
+  const absent = commit();
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "projects:\n  - path: [one, two]\n    manifest: package.json\n",
+  );
+  const manual = commit();
+  expect(policy(absent)).toMatchObject({
+    configured: false,
+    policy: "manual",
+    owner: "user",
+  });
+  expect(policy(manual)).toMatchObject({
+    configured: true,
+    policy: "manual",
+    owner: "user",
+  });
+});
+function call(command, ...args) {
+  return JSON.parse(
+    execFileSync(process.execPath, [helper, command, ...args], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }),
+  );
+}
+function setupRelease() {
+  const remote = path.join(cwd, ".git", "remote.git");
+  git("init", "--bare", "-q", "--initial-branch=main", remote);
+  git("branch", "-M", "main");
+  git("remote", "add", "origin", remote);
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  tagging: after-merge\nprojects:\n  - path: .\n    manifest: [package.json, generated.json]\n    changelog: CHANGELOG.md\n",
+  );
+  const key = path.join(cwd, ".git", "release-key");
+  execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
+  const signers = path.join(cwd, ".git", "signers");
+  writeFileSync(signers, "tester " + readFileSync(key + ".pub", "utf8"));
+  git("config", "gpg.format", "ssh");
+  git("config", "user.signingKey", key);
+  git("config", "gpg.ssh.allowedSignersFile", signers);
+  return remote;
+}
+function bump(version) {
+  writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ version }));
+  writeFileSync(path.join(cwd, "CHANGELOG.md"), "## " + version + "\n");
+  const sha = commit();
+  git("push", "-q", "origin", "main");
+  return sha;
+}
+test("a rejected local hook leaves the signed tag for a retry and sends only exact refs", () => {
+  const remote = setupRelease();
+  const sha = bump("1.0.0");
+  const expected = {
+    commit: sha,
+    project: "",
+    tag: "v1.0.0",
+    version: "1.0.0",
+    manifests: ["package.json"],
+  };
+  expect(call("plan", "--commit", sha).tags).toMatchObject([
+    { ...expected, state: "missing" },
+  ]);
+  const hooks = path.join(cwd, ".git", "hooks");
+  git("config", "core.hooksPath", hooks);
+  const hook = path.join(hooks, "pre-push");
+  writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  expect(() => call("publish", "--commit", sha)).toThrow();
+  const oid = git("rev-parse", "refs/tags/v1.0.0");
+  expect(call("plan", "--commit", sha).tags[0].state).toBe("local-only");
+  writeFileSync(
+    hook,
+    '#!/bin/sh\nread localref localsha remote remotetip\ntest "$localref" = refs/tags/v1.0.0\n',
+  );
+  git("tag", "-s", "-m", "other", "other", sha);
+  git("config", "push.followTags", "true");
+  expect(call("publish", "--commit", sha, "--commit", sha).tags).toMatchObject([
+    { ...expected, state: "published" },
+  ]);
+  expect(git("--git-dir=" + remote, "tag")).toBe("v1.0.0");
+  expect(git("--git-dir=" + remote, "rev-parse", "refs/tags/v1.0.0")).toBe(oid);
+  git("tag", "-d", "v1.0.0");
+  expect(call("publish", "--commit", sha).tags[0].state).toBe("published");
+  expect(git("tag", "--list", "v1.0.0")).toBe("");
+});
+test("each merge retains its exact SHA, unchanged versions have no candidate, and conflicts refuse the batch", () => {
+  const remote = setupRelease();
+  const first = bump("1.0.0"),
+    second = bump("2.0.0"),
+    unchanged = bump("2.0.0");
+  expect(
+    call(
+      "plan",
+      "--commit",
+      first,
+      "--commit",
+      second,
+      "--commit",
+      unchanged,
+    ).tags.map((t) => t.commit),
+  ).toEqual([first, second]);
+  expect(
+    call("missing", "--since", first, "--until", unchanged).tags.map(
+      (t) => t.commit,
+    ),
+  ).toEqual([second]);
+  git("tag", "v2.0.0", first);
+  expect(() =>
+    call("publish", "--commit", first, "--commit", second),
+  ).toThrow();
+  expect(git("--git-dir=" + remote, "tag")).toBe("");
+  expect(git("tag", "--list", "v1.0.0")).toBe("");
+});
+test("multiple destinations and unreachable remote refuse the assessment", () => {
+  setupRelease();
+  const sha = bump("1.0.0");
+  git("remote", "set-url", "--push", "origin", path.join(cwd, "absent"));
+  expect(() => call("plan", "--commit", sha)).toThrow();
+  git(
+    "remote",
+    "set-url",
+    "--add",
+    "--push",
+    "origin",
+    path.join(cwd, ".git", "remote.git"),
+  );
+  expect(() => call("publish", "--commit", sha)).toThrow(
+    /one publication destination/,
+  );
+});
+test("multi-project changes share the merge SHA and the losing remote race leaves the batch unpushed", () => {
+  const remote = setupRelease();
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  tagging: after-merge\nprojects:\n  - path: [a,b]\n    manifest: package.json\n    tag: '{project}/v{version}'\n",
+  );
+  for (const project of ["a", "b"]) {
+    mkdirSync(path.join(cwd, project));
+    writeFileSync(
+      path.join(cwd, project, "package.json"),
+      '{"version":"1.0.0"}',
+    );
+  }
+  const sha = commit();
+  git("push", "-q", "origin", "main");
+  expect(
+    call("plan", "--commit", sha).tags.map((t) => [t.tag, t.commit]),
+  ).toEqual([
+    ["a/v1.0.0", sha],
+    ["b/v1.0.0", sha],
+  ]);
+  const hooks = path.join(cwd, ".git", "hooks");
+  git("config", "core.hooksPath", hooks);
+  writeFileSync(
+    path.join(hooks, "pre-push"),
+    '#!/bin/sh\ngit --git-dir="' +
+      remote +
+      '" update-ref refs/tags/b/v1.0.0 ' +
+      sha +
+      "\n",
+    { mode: 0o755 },
+  );
+  try {
+    call("publish", "--commit", sha);
+    throw Error("expected conflict");
+  } catch (error) {
+    expect(JSON.parse(error.stdout).tags.map((t) => t.state)).toEqual([
+      "local-only",
+      "conflict",
+    ]);
+  }
+  expect(git("--git-dir=" + remote, "tag")).toBe("b/v1.0.0");
+});
+test("inconsistent manifests, decreases and missing changelog entries stop before tagging", () => {
+  setupRelease();
+  bump("2.0.0");
+  const down = bump("1.0.0");
+  expect(() => call("publish", "--commit", down)).toThrow(/decreased/);
+  writeFileSync(path.join(cwd, "generated.json"), '{"version":"3.0.0"}');
+  const mismatch = commit();
+  git("push", "-q", "origin", "main");
+  expect(() => call("publish", "--commit", mismatch)).toThrow(
+    /Conflicting manifests/,
+  );
+  git("rm", "generated.json");
+  writeFileSync(path.join(cwd, "package.json"), '{"version":"4.0.0"}');
+  const invalidParent = commit();
+  git("push", "-q", "origin", "main");
+  expect(() => call("publish", "--commit", invalidParent)).toThrow(
+    /Conflicting manifests/,
+  );
+  writeFileSync(path.join(cwd, "package.json"), '{"version":"5.0.0"}');
+  const missingEntry = commit();
+  git("push", "-q", "origin", "main");
+  expect(() => call("publish", "--commit", missingEntry)).toThrow(
+    /Missing changelog/,
+  );
+});
+test("manual and workflow owners leave publication to their owner and historical audits keep their original policy", () => {
+  setupRelease();
+  const filename = path.join(cwd, ".releasetools.yaml");
+  const afterMerge = readFileSync(filename, "utf8");
+  writeFileSync(filename, afterMerge.replace("after-merge", "manual"));
+  const start = bump("1.0.0"),
+    manual = bump("2.0.0");
+  expect(call("publish", "--commit", manual)).toMatchObject({
+    owner: "user",
+    tags: [],
+  });
+  writeFileSync(
+    filename,
+    afterMerge.replace(
+      "tagging: after-merge",
+      "tagging: workflow\n  publish: publish.yml",
+    ),
+  );
+  const workflowSha = bump("3.0.0");
+  expect(call("publish", "--commit", workflowSha)).toMatchObject({
+    owner: "workflow",
+    tags: [],
+  });
+  expect(
+    call("missing", "--since", start, "--until", manual).tags,
+  ).toMatchObject([{ tag: "v2.0.0", assessment: "unreleased-candidate" }]);
+  expect(git("tag")).toBe("");
+  git("tag", "v3.0.0", workflowSha);
+  git("push", "-q", "origin", "refs/tags/v3.0.0");
+  expect(
+    call("missing", "--since", manual, "--until", workflowSha).tags,
+  ).toEqual([]);
+});
+test("feature-only commits, shallow history, and ambiguous after-merge namespaces refuse", () => {
+  const remote = setupRelease();
+  const sha = bump("1.0.0");
+  git("switch", "-qc", "feature");
+  writeFileSync(path.join(cwd, "package.json"), '{"version":"2.0.0"}');
+  const feature = commit();
+  expect(() => call("publish", "--commit", feature)).toThrow(
+    /outside first-parent/,
+  );
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  tagging: after-merge\nprojects:\n  - path: [a,b]\n    manifest: package.json\n",
+  );
+  expect(() => policy(commit())).toThrow();
+  const clone = path.join(cwd, ".git", "shallow");
+  git("clone", "-q", "--depth", "1", "file://" + remote, clone);
+  expect(() =>
+    execFileSync(process.execPath, [helper, "plan", "--commit", sha], {
+      cwd: clone,
+      stdio: "pipe",
+    }),
+  ).toThrow(/complete release history/);
+});
+test("checks use the release SHA and existing tags still observe the exact publication workflow", () => {
+  const remote = setupRelease();
+  const filename = path.join(cwd, ".releasetools.yaml");
+  writeFileSync(
+    filename,
+    readFileSync(filename, "utf8").replace(
+      "tagging: after-merge",
+      "tagging: after-merge\n  checks: checks.yml\n  publish: publish.yml",
+    ),
+  );
+  const sha = bump("1.0.0");
+  const bin = path.join(cwd, ".git", "fake-bin");
+  mkdirSync(bin);
+  const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const url = "https://github.com/example/release.git";
+  writeFileSync(
+    path.join(bin, "git"),
+    `#!/usr/bin/env node
+const a=process.argv.slice(2);
+if(a.join(' ')==='remote get-url --push --all -- origin'){console.log(${JSON.stringify(url)});process.exit(0);}
+process.exit(require('node:child_process').spawnSync(${JSON.stringify(realGit)},a.map(arg=>arg===${JSON.stringify(url)}?${JSON.stringify(remote)}:arg),{stdio:'inherit'}).status ?? 1);
+`,
+    { mode: 0o755 },
+  );
+  const results = path.join(cwd, ".git", "runs.json");
+  const gh = path.join(bin, "gh");
+  writeFileSync(
+    gh,
+    `#!/usr/bin/env node
+const a=process.argv.slice(2),fs=require('node:fs');
+if(a[0]!=='run'||a[1]!=='list'||a[a.indexOf('--repo')+1]!=='example/release'||a[a.indexOf('--commit')+1]!==${JSON.stringify(sha)})process.exit(2);
+console.log(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(results)}))[a[a.indexOf('--workflow')+1]]));
+`,
+    { mode: 0o755 },
+  );
+  const run = {
+    databaseId: 123,
+    headSha: sha,
+    event: "push",
+    headBranch: "main",
+    status: "completed",
+    conclusion: "failure",
+  };
+  const execute = () =>
+    JSON.parse(
+      execFileSync(process.execPath, [helper, "publish", "--commit", sha], {
+        cwd,
+        env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH },
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    );
+  writeFileSync(
+    results,
+    JSON.stringify({ "checks.yml": [run], "publish.yml": [] }),
+  );
+  expect(() => execute()).toThrow(/Checks pending or failed/);
+  expect(git("tag")).toBe("");
+  const passed = { ...run, conclusion: "success" };
+  writeFileSync(
+    results,
+    JSON.stringify({
+      "checks.yml": [passed],
+      "publish.yml": [passed, { ...run, headBranch: "v1.0.0" }],
+    }),
+  );
+  try {
+    execute();
+    throw Error("expected publication refusal");
+  } catch (error) {
+    expect(JSON.parse(error.stdout).tags[0]).toMatchObject({
+      state: "published",
+      publication: "failure",
+    });
+  }
+  writeFileSync(
+    results,
+    JSON.stringify({
+      "checks.yml": [],
+      "publish.yml": [{ ...passed, headBranch: "v1.0.0" }],
+    }),
+  );
+  expect(execute().tags[0]).toMatchObject({
+    state: "published",
+    publication: "success",
+  });
+});

@@ -290,14 +290,32 @@ export function previousTag(cwd) {
  * where the last release was. A repository with no version tag at all falls
  * back to the nearest tag HEAD contains. Null with no tags.
  */
-export function previousRelease(cwd) {
-  const found = newestReleaseTag((args) => {
-    const result = spawnSync("git", args, { cwd, encoding: "utf8" });
-    return { status: result.status ?? 1, stdout: result.stdout ?? "" };
-  });
+export function previousRelease(cwd, project = null) {
+  const groups = readConfig(cwd).groups;
+  const prefixes = projectTagPrefixes(groups);
+  const declaredPaths = new Set(groups.flatMap((group) => group.path));
+  const prefix =
+    project === null && declaredPaths.size === 1
+      ? prefixes.values().next().value
+      : prefixes.get(project ?? "");
+  if (groups.length && prefix === undefined)
+    throw new HelperError(
+      "No declared tag namespace for " +
+        (project ?? "the selected project") +
+        ". Pass --path <project> or --since <commit>.",
+    );
+  const found = newestReleaseTag(
+    (args) => {
+      const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+      return { status: result.status ?? 1, stdout: result.stdout ?? "" };
+    },
+    "HEAD",
+    prefix ?? "",
+  );
   if (found !== null) {
     return { tag: found.tag, base: found.commit, skipped: found.skipped };
   }
+  if (prefix !== undefined) return null;
   const nearest = previousTag(cwd);
   return nearest ? { tag: nearest, base: nearest, skipped: [] } : null;
 }
@@ -552,6 +570,7 @@ const {
   IGNORED,
   MISSPELLED,
   newestReleaseTag,
+  projectTagPrefixes,
   parseYaml,
   settingsFrom,
 } = createRequire(import.meta.url)("./releasetools-config.cjs");
@@ -600,8 +619,10 @@ export function readConfig(cwd) {
 
   return {
     found: declared.projects.length > 0,
+    release: declared.release,
     groups: declared.projects.map((group) => ({
       path: group.path,
+      tag: group.tag,
       manifest: group.manifest,
       changelog: group.changelog ?? null,
       bump: group.bump ?? null,
@@ -621,6 +642,7 @@ export function readConfig(cwd) {
  */
 export function projectsIn(root, config) {
   const found = new Map();
+  const prefixes = projectTagPrefixes(config.groups);
   for (const group of config.groups) {
     for (const declared of group.path) {
       const directory = declared
@@ -641,6 +663,7 @@ export function projectsIn(root, config) {
         );
         found.set(directory, {
           path: directory,
+          prefix: prefixes.get(directory),
           label: directory === "" ? path.basename(root) : directory,
           changelog: group.changelog,
           bump: group.bump ?? null,
@@ -1055,7 +1078,7 @@ function commandCommits(shared) {
   const { cwd, since, subtree, stdout } = shared;
   const previous = since
     ? { tag: since, base: since, skipped: [] }
-    : previousRelease(cwd);
+    : previousRelease(cwd, subtree);
   if (previous && previous.base === null) {
     throw new HelperError(
       `no version tag leads back to a commit HEAD contains: ${previous.skipped.join(", ")} ` +
@@ -1207,12 +1230,8 @@ function scope(shared) {
 
 /** Whether a tag already names this version, in either shape the format allows. */
 function isReleased(cwd, project, version) {
-  const name = project.path === "" ? null : project.path.split("/").pop();
-  const shapes = [
-    `v${version}`,
-    version,
-    ...(name ? [`${name}/v${version}`] : []),
-  ];
+  if (project.prefix === undefined) return false;
+  const shapes = [`${project.prefix}v${version}`];
   const found = git(["tag", "--list", ...shapes], { cwd, allowFailure: true });
   return (found ?? "").trim() !== "";
 }

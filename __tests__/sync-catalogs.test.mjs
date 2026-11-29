@@ -66,6 +66,14 @@ describe("syncCatalogs", () => {
     expect(fs.readFileSync(target, "utf8")).toBe(
       fs.readFileSync(published, "utf8"),
     );
+    const { projectTagPrefix, settingsFrom } = createRequire(import.meta.url)(
+      target,
+    );
+    const declared = settingsFrom(
+      "projects:\n  - path: [plugins/a, plugins/b]\n    manifest: package.json\n    tag: '{project}/v{version}'\nrelease:\n  tagging: after-merge",
+    );
+    expect(projectTagPrefix(declared.projects, "plugins/b")).toBe("b/");
+    expect(declared.release.tagging).toBe("after-merge");
     expect(syncCatalogs({ root, check: true }).changed).toEqual([]);
   });
 

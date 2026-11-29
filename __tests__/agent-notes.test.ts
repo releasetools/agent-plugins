@@ -849,7 +849,7 @@ describe("one change, from the branch it is on", () => {
     );
     project(root, "0.1.0", "# docket\n\n## 0.1.0 - 2026-09-01\n\nFirst.\n");
     commit(root, "feat: the project", {});
-    git(root, ["tag", "docket/v0.1.0"]);
+    git(root, ["tag", "v0.1.0"]);
     branch(root);
     commit(root, "feat(docket): a second line", {
       "plugins/docket/skills/x.md": "# x\n",
@@ -1308,4 +1308,24 @@ describe("one subtree at a time", () => {
     expect(result.code).toBe(2);
     expect(result.err).toContain("is not there");
   });
+});
+
+it("selects the declared project's release across overlapping versions", () => {
+  const root = repository();
+  declare(
+    root,
+    "projects:\n  - path: [plugins/mutex, plugins/release]\n    manifest: plugin.json\n    tag: '{project}/v{version}'\n",
+  );
+  commit(root, "feat: release", {
+    "plugins/release/plugin.json": '{"version":"1.1.0"}',
+  });
+  git(root, ["tag", "release/v1.1.0"]);
+  commit(root, "feat: mutex", {
+    "plugins/mutex/plugin.json": '{"version":"9.0.0"}',
+  });
+  git(root, ["tag", "mutex/v9.0.0"]);
+  expect(notes.previousRelease(root, "plugins/release").tag).toBe(
+    "release/v1.1.0",
+  );
+  expect(() => notes.previousRelease(root)).toThrow(/--path/);
 });

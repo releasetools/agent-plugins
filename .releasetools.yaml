@@ -19,3 +19,4 @@ projects:
       - .codex-plugin/plugin.json
       - plugin.json
     changelog: CHANGELOG.md
+    tag: "{project}/v{version}"

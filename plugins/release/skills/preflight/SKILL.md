@@ -1,9 +1,8 @@
 ---
 name: preflight
 description: >
-  Add the Claude Code permission rules a release needs past the turn that
-  started it, signing and pushing the release tag, to the user's or the
-  project's settings.json, after showing every missing line and asking.
+  Install the selected client’s release publication permissions at user or
+  project scope after showing the missing rules and asking.
   Runs only when the user calls it by name.
 disable-model-invocation: true
 argument-hint: "[user | project]"
@@ -16,7 +15,7 @@ allowed-tools:
   - AskUserQuestion
 ---
 
-# Add the release's permission rules to Claude Code's settings
+# Install the release publication rules
 
 [rules.json](rules.json) holds the rules a release needs once the turn that
 started it has ended. The release skill's own `allowed-tools` lasts that one
@@ -28,7 +27,19 @@ trailing `*` would otherwise admit.
 The rules cover the tag a release pushes to `origin`. A repository whose
 release remote has another name needs its own push rule.
 
-It configures Claude Code alone. In Codex, say so and stop.
+Resolve `../../bin/agent-tags.mjs` relative to this file as `HELPER`. It
+prints permission candidates for its installed path. If a client or
+repository prohibits tag publication, stop and report that restriction.
+
+In Codex run `node HELPER permissions codex`. Show the literal rule and the
+selected rules file, `~/.codex/rules/release.rules` for user scope or
+`.codex/rules/release.rules` for project scope. Ask for the scope if none
+was supplied. Copy existing contents into a temporary candidate and append
+the generated rule if absent. Preserve all existing rules, including direct
+push denials. Run `codex execpolicy check --rules TEMP -- node HELPER publish
+--commit SHA` with the installed path and a full example commit. Show the
+diff, ask whether to install it, and copy only on approval. Stop there in Codex.
+In Claude Code continue below.
 
 An allow rule lets every Claude Code session the file covers run that
 command without asking, not just a release. Write only the lines the user
@@ -45,7 +56,10 @@ The argument is the scope. With none, ask which one, with this table:
 
 Any other argument: say that it takes `user` or `project`, and stop.
 
-Below, `RULES` is the absolute path of `rules.json` beside this file and
+Run `node HELPER permissions claude > RULES` with the installed helper and a
+temporary rules file. Stop if the helper refuses the installed path.
+
+Below, `RULES` is this temporary candidate and
 `TARGET` the chosen file's absolute path. Write both out in every command,
 since nothing carries from one command to the next.
 

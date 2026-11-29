@@ -12,6 +12,8 @@
  * https://github.com/releasetools/conventions/blob/main/FORMAT.md
  */
 
+const { spawnSync } = require('node:child_process');
+
 /** Where a repository says what it holds and which conventions it follows. */
 const CONFIG_FILE = '.releasetools.yaml';
 
@@ -238,7 +240,7 @@ function settingsFrom(text, where = CONFIG_FILE) {
   };
 }
 
-const KEYS = ['path', 'manifest', 'changelog', 'bump'];
+const KEYS = ['path', 'manifest', 'changelog', 'bump', 'tag'];
 
 /** The release keys that each name one thing. `trigger` takes a list as well, so it is read on its own. */
 const RELEASE_KEYS = ['branch', 'merge', 'checks', 'publish', 'registry'];
@@ -278,6 +280,19 @@ function releaseFrom(value, where) {
       );
     }
     declared.trigger = trigger;
+  }
+  if ('tagging' in value) {
+    const policy = value.tagging;
+    if (!['after-merge', 'manual', 'workflow'].includes(policy)) {
+      throw new ConfigError(`${where} tagging must be after-merge, manual, or workflow`);
+    }
+    if (policy === 'after-merge' && trigger?.includes('dispatch')) {
+      throw new ConfigError(`${where} tagging after-merge requires the tag trigger alone`);
+    }
+    if (policy === 'workflow' && !declared.publish) {
+      throw new ConfigError(`${where} tagging workflow requires a publish workflow`);
+    }
+    declared.tagging = policy;
   }
   return declared;
 }
@@ -325,7 +340,71 @@ function projectsFrom(value, where) {
         '      changelog: CHANGELOG.md',
     );
   }
-  return value.map((entry, index) => group(entry, `${where} entry ${index + 1}`));
+  const groups = value.map((entry, index) => group(entry, `${where} entry ${index + 1}`));
+  projectTagPrefixes(groups, where);
+  return groups;
+}
+
+function projectPath(name) {
+  return name.split('/').filter((part) => part !== '' && part !== '.').join('/');
+}
+
+function projectTagPrefixes(groups, where = 'projects') {
+  const templates = new Map();
+  for (const group of groups) {
+    for (const name of group.path) {
+      const path = projectPath(name);
+      if (!templates.has(path)) templates.set(path, group.tag);
+    }
+  }
+  const result = new Map();
+  const owners = new Map();
+  for (const [path, template] of templates) {
+    if (template === undefined && templates.size > 1) continue;
+    const tag = template === undefined ? 'v{version}' : template;
+    if (typeof tag !== 'string' || !tag.endsWith('v{version}')) {
+      throw new ConfigError(`${where} tag must end in v{version}`);
+    }
+    const literal = tag.slice(0, -'v{version}'.length);
+    if (literal && (!literal.endsWith('/') || templates.size < 2)) {
+      throw new ConfigError(`${where} tag prefix requires multiple projects and a trailing slash`);
+    }
+    if (/[{}]/.test(literal.replaceAll('{project}', '')) || (!path && literal.includes('{project}'))) {
+      throw new ConfigError(`${where} tag contains an unsupported substitution for ${path || './'}`);
+    }
+    const prefix = literal.replaceAll('{project}', () => path.split('/').pop());
+    if (prefix && !validPrefix(prefix)) {
+      throw new ConfigError(`${where} tag prefix ${JSON.stringify(prefix)} cannot name a release tag`);
+    }
+    for (const [owned, owner] of owners) {
+      if (prefix === owned || containsTag(prefix, owned) || containsTag(owned, prefix)) {
+        throw new ConfigError(`${where} tag namespace for ${path || './'} overlaps ${owner || './'}`);
+      }
+    }
+    owners.set(prefix, path);
+    result.set(path, prefix);
+  }
+  return result;
+}
+
+function validPrefix(prefix) {
+  if (prefix.includes('\0') || prefix.startsWith('-')) return false;
+  return spawnSync('git', ['check-ref-format', 'refs/tags/' + prefix + 'v1.0.0']).status === 0;
+}
+
+// A tag at api/v1.0.0 prevents Git creating api/v1.0.0/tools/v2.0.0.
+function containsTag(parent, child) {
+  if (!child.startsWith(parent)) return false;
+  return tagVersion(child.slice(parent.length).split('/')[0]) !== null;
+}
+
+/** The literal prefix before v<version> for one declared project. */
+function projectTagPrefix(groups, path) {
+  const prefix = projectTagPrefixes(groups).get(projectPath(path));
+  if (prefix === undefined) {
+    throw new ConfigError(`project ${path || './'} requires a declared path and an explicit tag template in a multi-project repository`);
+  }
+  return prefix;
 }
 
 function group(entry, where) {
@@ -377,6 +456,7 @@ function group(entry, where) {
 
   return {
     path: paths,
+    ...(Object.hasOwn(entry, 'tag') ? { tag: entry.tag } : {}),
     manifest,
     ...(named !== '' ? { changelog: named } : {}),
     ...(bumps !== '' ? { bump: bumps } : {}),
@@ -442,6 +522,75 @@ function boolean(value, where) {
 
 
 /**
+ * Semantic versions, compared the way https://semver.org/spec/v2.0.0.html
+ * says: core numbers as integers, a release after every pre-release of
+ * itself, and pre-release identifiers one by one, numeric ones as numbers
+ * and the rest as text, so `rc.10` follows `rc.2` and `rc10` precedes `rc2`.
+ * The guards and the release-notes plugin order versions with this one
+ * comparator, so they cannot disagree about which release is newer.
+ */
+const SEMVER_PATTERN =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/;
+
+/** The version, or null when it is not one. A leading `v` is a tag's, and is dropped. */
+function parseVersion(version) {
+  const match = SEMVER_PATTERN.exec(String(version).trim().replace(/^v/, ''));
+  if (!match) {
+    return null;
+  }
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] === undefined ? [] : match[4].split('.'),
+  };
+}
+
+function compareIdentifiers(left, right) {
+  const leftNumeric = /^\d+$/.test(left);
+  const rightNumeric = /^\d+$/.test(right);
+  if (leftNumeric && rightNumeric) {
+    const one = Number(left);
+    const two = Number(right);
+    return one === two ? 0 : one < two ? -1 : 1;
+  }
+  if (leftNumeric !== rightNumeric) {
+    return leftNumeric ? -1 : 1;
+  }
+  return left === right ? 0 : left < right ? -1 : 1;
+}
+
+/**
+ * Negative when `left` is older, positive when newer, zero when the same
+ * version. Build metadata is ignored, as the specification says.
+ */
+function compareVersions(left, right) {
+  for (const [one, two] of [
+    [left.major, right.major],
+    [left.minor, right.minor],
+    [left.patch, right.patch],
+  ]) {
+    if (one !== two) {
+      return one < two ? -1 : 1;
+    }
+  }
+  if (left.prerelease.length === 0 || right.prerelease.length === 0) {
+    if (left.prerelease.length === right.prerelease.length) {
+      return 0;
+    }
+    return left.prerelease.length === 0 ? 1 : -1;
+  }
+  const shorter = Math.min(left.prerelease.length, right.prerelease.length);
+  for (let index = 0; index < shorter; index++) {
+    const order = compareIdentifiers(left.prerelease[index], right.prerelease[index]);
+    if (order !== 0) {
+      return order;
+    }
+  }
+  return left.prerelease.length - right.prerelease.length;
+}
+
+/**
  * Where a release happened, read from its version tag.
  *
  * FORMAT's "Versions and tags" rule 8 makes a release's release commit the
@@ -454,12 +603,12 @@ function boolean(value, where) {
  * plugin both ask this, so it is answered once, here.
  *
  * `git` runs one git command in the repository and returns its exit status
- * and stdout: `(args) => ({ status, stdout })`. Nothing here spawns a process
- * itself, so the reader stays free of anything but the format.
+ * and stdout as `{ status, stdout }`.
  */
 
-/** A version tag: `v`, a semantic version, no build metadata. */
-const VERSION_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
+function tagVersion(name) {
+  return name.startsWith('v') && name.trimEnd() === name ? parseVersion(name) : null;
+}
 
 /** Trailers naming the commit a built tree came from. Workflow-Commit is on tags from before Source-Commit. */
 const SOURCE_TRAILERS = ['Source-Commit', 'Workflow-Commit'];
@@ -505,23 +654,25 @@ function releaseCommitOf(git, tag, head = 'HEAD') {
  * own name where `head` holds it), and the newer version tags passed over
  * because they lead back to nothing here. Where version tags exist and none
  * leads back, `tag` and `commit` are null. Null when there is no version tag
- * at all. Tags are ordered by git's version sort, with a pre-release before
- * the release it names.
+ * at all. Tags are ordered by compareVersions, so a pre-release precedes the
+ * release it names and `rc.10` follows `rc.2`.
  */
-function newestReleaseTag(git, head = 'HEAD') {
-  const listed = git(['-c', 'versionsort.suffix=-', 'tag', '--list', 'v*', '--sort=-v:refname']);
+function newestReleaseTag(git, head = 'HEAD', prefix = '') {
+  const listed = git(['tag', '--list', prefix + 'v*']);
   if (listed.status !== 0) {
     return null;
   }
   const tags = listed.stdout
     .split('\n')
-    .map((line) => line.trim())
-    .filter((name) => VERSION_TAG.test(name));
+    .filter((name) => name.startsWith(prefix))
+    .map((name) => ({ name, version: tagVersion(name.slice(prefix.length)) }))
+    .filter(({ version }) => version !== null)
+    .sort((left, right) => compareVersions(right.version, left.version));
   if (tags.length === 0) {
     return null;
   }
   const skipped = [];
-  for (const tag of tags) {
+  for (const { name: tag } of tags) {
     const commit = releaseCommitOf(git, tag, head);
     if (commit !== null) {
       return { tag, commit, skipped };
@@ -540,7 +691,11 @@ module.exports = {
   parseYaml,
   settingsFrom,
   projectsFrom,
+  projectTagPrefix,
+  projectTagPrefixes,
   sourceCommitIn,
   releaseCommitOf,
   newestReleaseTag,
+  parseVersion,
+  compareVersions,
 };

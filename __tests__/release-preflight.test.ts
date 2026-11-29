@@ -179,3 +179,29 @@ describe("/release:preflight", () => {
     expect(jq(program(" > TEMP"), null)).toEqual({ permissions: WANTED });
   });
 });
+
+it("prepares publisher rules for the installed helper and exact subcommand", () => {
+  const helper = fs.realpathSync(
+    path.join(PREFLIGHT, "../../bin/agent-tags.mjs"),
+  );
+  const rules = (client: string) => {
+    const result = spawnSync(
+      process.execPath,
+      [helper, "permissions", client],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(0);
+    return result.stdout.trim();
+  };
+  const claude = JSON.parse(rules("claude")).permissions;
+  expect(claude.allow).toEqual([
+    ...WANTED.allow,
+    "Bash(node " + helper + " publish --commit *)",
+  ]);
+  expect(claude.deny).toEqual(WANTED.deny);
+  expect(rules("codex")).toBe(
+    "prefix_rule(pattern=" +
+      JSON.stringify(["node", helper, "publish", "--commit"]) +
+      ', decision="allow")',
+  );
+});

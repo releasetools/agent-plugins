@@ -1,0 +1,495 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { changelogVersions, versionIn } from "./agent-notes.mjs";
+import config from "./releasetools-config.cjs";
+
+function git(...args) {
+  return execFileSync("git", args, {
+    encoding: "utf8",
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+function revision(value) {
+  if (
+    !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(value) ||
+    git("cat-file", "-t", value).trim() !== "commit"
+  )
+    throw Error("Expected a full commit SHA");
+  return value;
+}
+function fileAt(commit, file) {
+  const entry = git("ls-tree", "-z", commit, "--", ":(top,literal)" + file);
+  if (!entry) return null;
+  if (!/^100(?:644|755) blob /.test(entry))
+    throw Error("Expected a regular file at " + file);
+  return git("cat-file", "blob", commit + ":" + file);
+}
+function declaration(commit) {
+  const text = fileAt(commit, config.CONFIG_FILE);
+  if (text === null && fileAt(commit, config.MISSPELLED) !== null)
+    throw Error("Rename " + config.MISSPELLED + " to " + config.CONFIG_FILE);
+  return text === null ? null : config.settingsFrom(text, config.CONFIG_FILE);
+}
+function policyOf(declared) {
+  const policy = declared?.release?.tagging ?? "manual";
+  if (policy === "after-merge") {
+    if (!declared.projects.length)
+      throw Error("after-merge needs declared projects");
+    for (const group of declared.projects)
+      for (const project of group.path)
+        config.projectTagPrefix(declared.projects, project);
+  }
+  return {
+    configured: declared !== null,
+    branch: declared?.release.branch ?? null,
+    policy,
+    owner: {
+      manual: "user",
+      workflow: "workflow",
+      "after-merge": "release:tag",
+    }[policy],
+  };
+}
+function lines(text) {
+  return text.trimEnd().split("\n").filter(Boolean);
+}
+function remoteTip(url, branch) {
+  git("check-ref-format", "refs/heads/" + branch);
+  const ref = "refs/heads/" + branch;
+  const listing = git("ls-remote", "--refs", "--", url, ref).trim().split("\t");
+  if (listing[1] !== ref) throw Error("Remote branch unavailable: " + branch);
+  git(
+    "fetch",
+    "--no-tags",
+    "--no-write-fetch-head",
+    "--refmap=",
+    "--",
+    url,
+    ref,
+  );
+  return revision(listing[0]);
+}
+function synchronize() {
+  if (git("rev-parse", "--is-shallow-repository").trim() !== "false")
+    throw Error("A complete release history is required");
+  const remotes = lines(git("remote"));
+  const remote = remotes.includes("origin")
+    ? "origin"
+    : remotes.length === 1
+      ? remotes[0]
+      : null;
+  if (!remote) throw Error("Cannot select an unambiguous publication remote");
+  const urls = lines(git("remote", "get-url", "--push", "--all", "--", remote));
+  if (urls.length !== 1)
+    throw Error("Expected one publication destination for " + remote);
+  const url = urls[0];
+  const head = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(
+    git("ls-remote", "--symref", "--", url, "HEAD"),
+  )?.[1];
+  if (!head) throw Error("Cannot resolve remote default branch");
+  let tip = remoteTip(url, head);
+  let declared = declaration(tip);
+  const branch = declared?.release.branch ?? head;
+  if (branch !== head) {
+    tip = remoteTip(url, branch);
+    declared = declaration(tip);
+    if ((declared?.release.branch ?? head) !== branch)
+      throw Error("Release branches disagree");
+  }
+  return {
+    remote,
+    url,
+    branch,
+    tip,
+    declared,
+    history: lines(git("rev-list", "--first-parent", tip)),
+  };
+}
+function projects(declared) {
+  const result = new Map();
+  for (const group of declared?.projects ?? [])
+    for (const raw of group.path) {
+      const project = raw
+        .split("/")
+        .filter((p) => p && p !== ".")
+        .join("/");
+      if (!result.has(project)) result.set(project, group);
+    }
+  return result;
+}
+function manifest(commit, project, group) {
+  const manifests = [];
+  let version;
+  for (const file of group.manifest) {
+    const name = path.posix.join(project, file);
+    const text = fileAt(commit, name);
+    if (text === null) continue;
+    const found = versionIn(file, text);
+    if (
+      found !== found.trim() ||
+      found.startsWith("v") ||
+      !config.parseVersion(found)
+    )
+      throw Error("Invalid manifest version at " + commit + ":" + name);
+    if (version !== undefined && version !== found)
+      throw Error("Conflicting manifests at " + commit + ":" + project);
+    version = found;
+    manifests.push(name);
+  }
+  if (!manifests.length)
+    throw Error("No readable manifest at " + commit + ":" + project);
+  return { version, manifests };
+}
+function transitions(commit, declared) {
+  const result = [];
+  const parent = git("rev-list", "--parents", "-1", commit)
+    .trim()
+    .split(" ")[1];
+  const before = projects(parent ? declaration(parent) : null);
+  const after = projects(declared);
+  for (const [project, group] of after) {
+    const { version, manifests } = manifest(commit, project, group);
+    const previous = before.has(project)
+      ? manifest(parent, project, before.get(project)).version
+      : null;
+    if (previous !== null) {
+      const order = config.compareVersions(
+        config.parseVersion(version),
+        config.parseVersion(previous),
+      );
+      if (order < 0)
+        throw Error("Version decreased at " + commit + ":" + project);
+      if (!order) continue;
+    } else if (
+      parent &&
+      group.manifest.some(
+        (file) => fileAt(parent, path.posix.join(project, file)) !== null,
+      )
+    ) {
+      throw Error("Unmapped previous project at " + parent + ":" + project);
+    }
+    if (group.changelog) {
+      const log = fileAt(commit, path.posix.join(project, group.changelog));
+      if (log === null || !changelogVersions(log).includes(version))
+        throw Error(
+          "Missing changelog version " +
+            version +
+            " at " +
+            commit +
+            ":" +
+            project,
+        );
+    }
+    const tag =
+      config.projectTagPrefix(declared.projects, project) + "v" + version;
+    result.push({ project, version, tag, commit, manifests });
+  }
+  return result;
+}
+function verifyTag(oid, tag, commit) {
+  if (git("cat-file", "-t", oid).trim() !== "tag") return false;
+  const header = git("cat-file", "tag", oid).split("\n\n", 1)[0].split("\n");
+  if (
+    !header.includes("tag " + tag) ||
+    !header.includes("object " + commit) ||
+    !header.includes("type commit")
+  )
+    return false;
+  try {
+    git("verify-tag", oid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function workflowTarget(oid, candidate, tip) {
+  const read = (args) => {
+    try {
+      return { status: 0, stdout: git(...args) };
+    } catch (error) {
+      if (args[0] === "merge-base" && error.status === 1)
+        return { status: 1, stdout: "" };
+      throw error;
+    }
+  };
+  const origin = config.releaseCommitOf(read, oid, tip);
+  return (
+    origin !== null &&
+    git("rev-parse", origin + "^{commit}").trim() === candidate.commit
+  );
+}
+function inspect(url, candidate, policy = "after-merge", tip = null) {
+  const ref = "refs/tags/" + candidate.tag;
+  git("check-ref-format", ref);
+  const local = git("for-each-ref", "--format=%(refname)%09%(objectname)", ref)
+    .split("\n")
+    .find((line) => line.startsWith(ref + "\t"))
+    ?.split("\t")[1];
+  const remote = git("ls-remote", "--refs", "--", url, ref).trim().split("\t");
+  const remoteOid = remote[0] || null;
+  if (remoteOid && remote[1] !== ref)
+    throw Error("Unexpected remote ref " + remote[1]);
+  if (remoteOid)
+    git(
+      "fetch",
+      "--no-tags",
+      "--no-write-fetch-head",
+      "--refmap=",
+      "--",
+      url,
+      ref,
+    );
+  const objects = new Set([local, remoteOid].filter(Boolean));
+  const valid = [...objects].every((oid) =>
+    policy === "workflow"
+      ? workflowTarget(oid, candidate, tip)
+      : verifyTag(oid, candidate.tag, candidate.commit),
+  );
+  return {
+    ...candidate,
+    state: !valid
+      ? "conflict"
+      : remoteOid
+        ? "published"
+        : local
+          ? "local-only"
+          : "missing",
+  };
+}
+function workflow(url, name, candidate, kind, watch) {
+  const repo =
+    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(
+      url,
+    )?.[1];
+  if (!repo)
+    throw Error("Cannot identify GitHub repository for configured workflow");
+  const gh = (...args) =>
+    execFileSync("gh", [...args, "--repo", repo], { encoding: "utf8" });
+  const args = [
+    "run",
+    "list",
+    "--workflow",
+    name,
+    "--commit",
+    candidate.commit,
+    "--limit",
+    "100",
+    "--json",
+    "databaseId,headSha,headBranch,event,status,conclusion",
+  ];
+  const findRun = () =>
+    JSON.parse(gh(...args)).find(
+      (r) =>
+        r.headSha === candidate.commit &&
+        (kind === "tag"
+          ? r.event === "push" && r.headBranch === candidate.tag
+          : !r.event.startsWith("pull_request")),
+    );
+  let run = findRun();
+  const deadline = Date.now() + 120_000;
+  while (watch && !run && Date.now() < deadline) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+    run = findRun();
+  }
+  if (!run) return "pending";
+  if (run.status === "completed") return run.conclusion;
+  if (!watch) return "pending";
+  try {
+    gh("run", "watch", String(run.databaseId), "--exit-status");
+  } catch (error) {
+    const finished = JSON.parse(
+      gh("run", "view", String(run.databaseId), "--json", "conclusion,status"),
+    );
+    if (finished.status !== "completed") throw error;
+    return finished.conclusion;
+  }
+  return "success";
+}
+function permissionRules(client) {
+  const helper = realpathSync(import.meta.filename);
+  if (client === "codex")
+    return (
+      "prefix_rule(pattern=" +
+      JSON.stringify(["node", helper, "publish", "--commit"]) +
+      ', decision="allow")'
+    );
+  if (client !== "claude")
+    throw Error("Expected permissions claude or permissions codex");
+  if (!/^\/[A-Za-z0-9_@./+-]+$/u.test(helper))
+    throw Error(
+      "Installed helper path cannot form a literal Claude shell permission rule",
+    );
+  const rules = JSON.parse(
+    readFileSync(
+      new URL("../skills/preflight/rules.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  rules.permissions.allow.push("Bash(node " + helper + " publish --commit *)");
+  return rules;
+}
+function main([command, ...args]) {
+  if (command === "permissions" && args.length === 1)
+    return permissionRules(args[0]);
+  if (command === "policy" && args.length === 2 && args[0] === "--commit")
+    return policyOf(declaration(revision(args[1])));
+  let commits = [];
+  let range;
+  if (
+    command === "missing" &&
+    args.length === 4 &&
+    args[0] === "--since" &&
+    args[2] === "--until"
+  )
+    range = [args[1], args[3]];
+  else if (
+    ["plan", "publish"].includes(command) &&
+    args.length &&
+    !(args.length % 2)
+  ) {
+    for (let i = 0; i < args.length; i += 2) {
+      if (args[i] !== "--commit") throw Error("Expected --commit COMMIT");
+      commits.push(args[i + 1]);
+    }
+  } else
+    throw Error("Expected policy, plan, publish or missing with exact commits");
+  const { remote, url, branch, tip, declared, history } = synchronize();
+  for (const sha of range ?? commits) revision(sha);
+  const metadata = { ...policyOf(declared), branch, tip };
+  if (range) {
+    const start = history.indexOf(range[0]),
+      end = history.indexOf(range[1]);
+    if (start < 0 || end < 0 || end > start)
+      throw Error("Expected a first-parent history range");
+    commits = history.slice(end, start).reverse();
+  }
+  if (commits.some((sha) => !history.includes(sha)))
+    throw Error("Commit outside first-parent release history");
+  if (!range && metadata.policy !== "after-merge")
+    return { ...metadata, tags: [] };
+  let tags = [];
+  const seen = new Set();
+  for (const commit of new Set(commits)) {
+    const historical = declaration(commit);
+    const policy = policyOf(historical).policy;
+    if (!range && policy !== metadata.policy)
+      throw Error("Release policy changed since " + commit);
+    if (!historical && range)
+      throw Error("No historical declaration at " + commit);
+    for (const candidate of transitions(commit, historical)) {
+      if (
+        !range &&
+        config.projectTagPrefix(declared.projects, candidate.project) !==
+          config.projectTagPrefix(historical.projects, candidate.project)
+      )
+        throw Error("Release namespace changed since " + commit);
+      if (seen.has(candidate.tag))
+        throw Error("Version reused: " + candidate.tag);
+      seen.add(candidate.tag);
+      const row = { ...inspect(url, candidate, policy, tip), policy };
+      if (range && row.state !== "published") {
+        if (policy === "manual") row.assessment = "unreleased-candidate";
+        if (
+          policy === "workflow" &&
+          ["missing", "local-only"].includes(row.state)
+        ) {
+          const outcome = workflow(
+            url,
+            historical.release.publish,
+            candidate,
+            "owner",
+            false,
+          );
+          row.assessment =
+            outcome === "success"
+              ? "missing-after-workflow"
+              : "workflow-" + outcome;
+          if (outcome !== "success") row.state = "unconfirmed";
+        }
+      }
+      if (!range || row.state !== "published") tags.push(row);
+    }
+  }
+  if (command === "publish") {
+    if (tags.some((row) => row.state === "conflict"))
+      return { ...metadata, tags, error: "Conflicting release tags" };
+    const selected = tags.filter((row) => row.state !== "published");
+    for (const row of selected)
+      if (
+        declared.release.checks &&
+        workflow(url, declared.release.checks, row, "checks", true) !==
+          "success"
+      )
+        throw Error("Checks pending or failed for " + row.commit);
+    for (const row of selected) {
+      if (row.state === "missing")
+        git("tag", "-s", "-m", row.tag, "--", row.tag, row.commit);
+      if (
+        !verifyTag(
+          git("rev-parse", "refs/tags/" + row.tag).trim(),
+          row.tag,
+          row.commit,
+        )
+      )
+        throw Error("Invalid local tag " + row.tag);
+    }
+    if (selected.length) {
+      if (
+        git("remote", "get-url", "--push", "--all", "--", remote).trimEnd() !==
+        url
+      )
+        throw Error("Publication destination changed before push");
+      let failure;
+      try {
+        git(
+          "push",
+          "--atomic",
+          "--no-follow-tags",
+          "--",
+          remote,
+          ...selected.map(
+            (row) => "refs/tags/" + row.tag + ":refs/tags/" + row.tag,
+          ),
+        );
+      } catch (error) {
+        failure = error;
+      }
+      tags = tags.map((row) => ({ ...row, ...inspect(url, row) }));
+      if (failure || tags.some((row) => row.state !== "published"))
+        return {
+          ...metadata,
+          tags,
+          error: "Tag push failed. See the confirmed ref states.",
+        };
+    }
+    if (declared.release.publish)
+      for (const row of tags)
+        row.publication = workflow(
+          url,
+          declared.release.publish,
+          row,
+          "tag",
+          true,
+        );
+  }
+  return { ...metadata, tags };
+}
+try {
+  const result = main(process.argv.slice(2));
+  console.log(typeof result === "string" ? result : JSON.stringify(result));
+  if (
+    result.error ||
+    result.tags?.some(
+      (row) =>
+        row.state === "conflict" ||
+        (row.publication && row.publication !== "success"),
+    )
+  )
+    process.exitCode = 1;
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
