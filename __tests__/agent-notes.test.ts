@@ -717,6 +717,11 @@ describe("where one change's entry goes", () => {
       "Tags name the\nmerged commit.\n\nThe release keeps\nits existing notes.",
     ],
     [
+      "prose after a Markdown comment close",
+      "<!--\nAn example.\n-->\n\nTags name commits.",
+      "Tags name\ncommits.",
+    ],
+    [
       "prose after a fenced example",
       "````text\n```\n\nAn example.\n````\n\nTags name the merged commit.",
       "Tags name the\nmerged commit.",
@@ -813,6 +818,11 @@ describe("where one change's entry goes", () => {
     [
       "literal HTML",
       "<pre>\n\nTags name\ncommits.\n\n</pre>",
+      "Tags name commits.",
+    ],
+    [
+      "an HTML parser comment ending",
+      "<!--\n--!>\n\nTags name\ncommits.\n\n-->",
       "Tags name commits.",
     ],
     [

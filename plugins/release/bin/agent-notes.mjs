@@ -851,12 +851,12 @@ function headingNames(line, version) {
 const LITERAL_HTML = [
   [
     /^ {0,3}<(?:pre|script|style|textarea)(?:[ \t>]|$)/i,
-    /<\/(?:pre|script|style|textarea)>/i,
+    (line) => /<\/(?:pre|script|style|textarea)>/i.test(line),
   ],
-  [/^ {0,3}<!--/, /-->/],
-  [/^ {0,3}<\?/, /\?>/],
-  [/^ {0,3}<![a-z]/i, />/],
-  [/^ {0,3}<!\[CDATA\[/, /\]\]>/],
+  [/^ {0,3}<!--/, (line) => line.includes("-->")],
+  [/^ {0,3}<\?/, (line) => line.includes("?>")],
+  [/^ {0,3}<![a-z]/i, (line) => line.includes(">")],
+  [/^ {0,3}<!\[CDATA\[/, (line) => line.includes("]]>")],
 ];
 
 function entryBlocks(text) {
@@ -874,7 +874,7 @@ function entryBlocks(text) {
     if (fence === null) {
       htmlEnd ??= LITERAL_HTML.find(([start]) => start.test(line))?.[1] ?? null;
       if (htmlEnd !== null) {
-        if (htmlEnd.test(line)) htmlEnd = null;
+        if (htmlEnd(line)) htmlEnd = null;
         continue;
       }
     }
