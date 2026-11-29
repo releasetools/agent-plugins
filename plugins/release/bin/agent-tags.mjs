@@ -102,17 +102,22 @@ function synchronize(expected) {
   const remote = configured || (remotes.length === 1 && remotes[0]);
   if (!remotes.includes(remote))
     throw Error("Cannot select an unambiguous publication remote");
-  const fetchUrls = lines(git("remote", "get-url", "--all", "--", remote));
   const urls = lines(git("remote", "get-url", "--push", "--all", "--", remote));
-  if (urls.length !== 1 || fetchUrls.length !== 1)
+  if (urls.length !== 1)
     throw Error("Expected one publication destination for " + remote);
   const url = urls[0];
-  const repository = repositoryOf(fetchUrls[0]);
-  if (
-    repositoryOf(url) !== repository ||
-    (expected !== undefined && repositoryOf(expected) !== repository)
-  )
-    throw Error("Publication repository differs from the confirmed repository");
+  if (expected !== undefined) {
+    const fetchUrls = lines(git("remote", "get-url", "--all", "--", remote));
+    const repository = repositoryOf(expected);
+    if (
+      fetchUrls.length !== 1 ||
+      repositoryOf(fetchUrls[0]) !== repository ||
+      repositoryOf(url) !== repository
+    )
+      throw Error(
+        "Publication repository differs from the confirmed repository",
+      );
+  }
   // Freeze the checked destination for the named remote that pre-push hooks receive.
   const pushConfig = [
     "-c",

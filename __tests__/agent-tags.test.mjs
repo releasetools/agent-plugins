@@ -612,6 +612,33 @@ test("checks-only publication reuses an existing signed tag without resolving a 
   );
 });
 
+test.each(["plan", "missing"])(
+  "file URL remotes support receipt-free %s",
+  (command) => {
+    const remote = setupRelease();
+    const start = bump("1.0.0");
+    const sha = bump("2.0.0");
+    git("remote", "set-url", "origin", "file://" + remote);
+    const candidate = { tag: "v2.0.0", commit: sha, state: "missing" };
+    const args =
+      command === "plan"
+        ? ["--commit", sha]
+        : ["--since", start, "--until", sha];
+    expect(call(command, ...args).tags).toMatchObject([candidate]);
+    expect(() =>
+      call(
+        "publish",
+        "--commit",
+        sha,
+        "--repository",
+        "https://github.com/o/r",
+      ),
+    ).toThrow(/repository/);
+    expect(git("tag")).toBe("");
+    expect(git("--git-dir=" + remote, "tag")).toBe("");
+  },
+);
+
 test("the receipt binds a synchronized fork and upstream to their own publications", () => {
   const upstream = setupRelease();
   const sha = bump("1.0.0");
