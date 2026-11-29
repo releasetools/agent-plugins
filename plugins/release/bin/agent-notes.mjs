@@ -848,17 +848,36 @@ function headingNames(line, version) {
   return named !== null && named[1] === version;
 }
 
+const LITERAL_HTML = [
+  [
+    /^ {0,3}<(?:pre|script|style|textarea)(?:[ \t>]|$)/i,
+    /<\/(?:pre|script|style|textarea)>/i,
+  ],
+  [/^ {0,3}<!--/, /-->/],
+  [/^ {0,3}<\?/, /\?>/],
+  [/^ {0,3}<![a-z]/i, />/],
+  [/^ {0,3}<!\[CDATA\[/, /\]\]>/],
+];
+
 function entryBlocks(text) {
   const blocks = [];
   let block = [];
   let fence = null;
-  for (const line of text.split("\n")) {
-    if (fence === null && /^[ \t]*$/.test(line)) {
+  let htmlEnd = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (fence === null && htmlEnd === null && /^[ \t]*$/.test(line)) {
       if (block.length > 0) blocks.push(block);
       block = [];
       continue;
     }
     block.push(line);
+    if (fence === null) {
+      htmlEnd ??= LITERAL_HTML.find(([start]) => start.test(line))?.[1] ?? null;
+      if (htmlEnd !== null) {
+        if (htmlEnd.test(line)) htmlEnd = null;
+        continue;
+      }
+    }
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (marker) {
       if (fence === null) {
@@ -877,14 +896,21 @@ function entryBlocks(text) {
   return blocks.map((lines) => {
     const raw = lines.join("\n");
     // shortcut: only unindented prose folds, extend this when notes need other Markdown forms.
-    const markup = lines.some(
-      (line) =>
+    const markup = lines.some((line) => {
+      let code = null;
+      for (const ticks of line.match(/`+/g) ?? []) {
+        if (code === null) code = ticks;
+        else if (code === ticks) code = null;
+      }
+      return (
+        code !== null ||
         /^(?:[ \t]|#{1,6}(?:[ \t]|$)|>|[-+*](?:[ \t]|$)|\d+[.)](?:[ \t]|$)|`{3,}|~{3,}|\[)/.test(
           line,
         ) ||
         /^(?:[-*_][ \t]*){3,}$|^[-=]+[ \t]*$/.test(line) ||
-        /[<>|]|(?: {2}|\\)$/.test(line),
-    );
+        /[<>|\\]| {2}$/.test(line)
+      );
+    });
     return markup ? raw : raw.replace(/ ?\n/g, " ");
   });
 }

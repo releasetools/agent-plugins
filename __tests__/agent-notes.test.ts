@@ -737,6 +737,54 @@ describe("where one change's entry goes", () => {
   );
 
   it.each([
+    ["the same prose", "Tags name commits."],
+    ["rewrapped prose", "Tags name\ncommits."],
+    ["a CRLF note", "Tags name\r\ncommits."],
+  ])("preserves CRLF bytes for %s", (_name, entry) => {
+    const before = existing
+      .replace("The first thing.", "Tags name commits.")
+      .replace(/\n/g, "\r\n");
+    const result = insertEntry(before, {
+      version: "0.4.0",
+      date: "2026-09-19",
+      section: "Added",
+      entry,
+    });
+
+    expect(result).toEqual({ text: before, added: false });
+  });
+
+  it("preserves a repeated literal HTML entry with blank lines", () => {
+    const entry = "<pre>\n\nTags name\ncommits.\n\n</pre>";
+    const before = existing.replace("The first thing.", entry);
+
+    expect(
+      insertEntry(before, {
+        version: "0.4.0",
+        date: "2026-09-19",
+        section: "Added",
+        entry,
+      }),
+    ).toEqual({ text: before, added: false });
+  });
+
+  it("folds ordinary prose after a literal HTML block containing a fence", () => {
+    const before = existing.replace(
+      "The first thing.",
+      "<pre>\n```\n\nExample.\n</pre>\n\nTags name commits.",
+    );
+
+    expect(
+      insertEntry(before, {
+        version: "0.4.0",
+        date: "2026-09-19",
+        section: "Added",
+        entry: "Tags name\ncommits.",
+      }),
+    ).toEqual({ text: before, added: false });
+  });
+
+  it.each([
     [
       "a paragraph prefix",
       "Tags name commits. Releases keep notes.",
@@ -755,6 +803,54 @@ describe("where one change's entry goes", () => {
     ["a space hard break", "Tags name  \ncommits.", "Tags name commits."],
     ["a backslash hard break", "Tags name\\\ncommits.", "Tags name commits."],
     ["inline spaces", "Tags  name commits.", "Tags name commits."],
+    ["inline code spaces", "Use `a \nb` now.", "Use `a b` now."],
+    ["long inline delimiters", "Use ``a \nb`` now.", "Use ``a b`` now."],
+    [
+      "escaped inline delimiters",
+      "Use \\`a `b \nc` now.",
+      "Use \\`a `b c` now.",
+    ],
+    [
+      "literal HTML",
+      "<pre>\n\nTags name\ncommits.\n\n</pre>",
+      "Tags name commits.",
+    ],
+    [
+      "an HTML comment",
+      "<!--\n\nTags name\ncommits.\n\n-->",
+      "Tags name commits.",
+    ],
+    [
+      "literal script HTML",
+      "<SCRIPT>\n\nTags name\ncommits.\n\n</SCRIPT>",
+      "Tags name commits.",
+    ],
+    [
+      "literal style HTML",
+      "<style>\n\nTags name\ncommits.\n\n</style>",
+      "Tags name commits.",
+    ],
+    [
+      "literal textarea HTML",
+      "<textarea>\n\nTags name\ncommits.\n\n</textarea>",
+      "Tags name commits.",
+    ],
+    [
+      "an HTML processing instruction",
+      "<?\n\nTags name\ncommits.\n\n?>",
+      "Tags name commits.",
+    ],
+    [
+      "an HTML declaration",
+      "<!DOCTYPE\n\nTags name\ncommits.\n\n>",
+      "Tags name commits.",
+    ],
+    [
+      "HTML CDATA",
+      "<![CDATA[\n\nTags name\ncommits.\n\n]]>",
+      "Tags name commits.",
+    ],
+
     [
       "indented code",
       "Example:\n\n    Tags name\n    commits.",
