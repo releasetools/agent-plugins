@@ -1230,10 +1230,11 @@ function scope(shared) {
 
 /** Whether a tag already names this version, in either shape the format allows. */
 function isReleased(cwd, project, version) {
-  if (project.prefix === undefined) return false;
-  const shapes = [`${project.prefix}v${version}`];
-  const found = git(["tag", "--list", ...shapes], { cwd, allowFailure: true });
-  return (found ?? "").trim() !== "";
+  if (project.prefix === undefined) return null;
+  return (
+    git(["tag", "--list", project.prefix + "v" + version], { cwd }).trim() !==
+    ""
+  );
 }
 
 function commandChange(shared) {
@@ -1380,6 +1381,8 @@ function refuses(project, entryPerChange, note) {
   if (project.version === null) {
     return project.unreadable ?? "declares no version";
   }
+  if (project.released === null)
+    return "The project has no declared tag namespace to verify this version";
   if (project.released) {
     const asks = project.asksFor ? `, which asks for ${project.asksFor}` : "";
     return `${project.version} is already released${asks}. Bump it, then run this again`;
@@ -1576,8 +1579,7 @@ A release, from the changes that went into it:
       On 'commits' and 'section': draft for one subtree instead of the whole
       repository. The range covers only commits touching it, the entry lands
       in <dir>/CHANGELOG.md, and the scratch file is its own, so a subtree
-      draft and a repository draft can be in flight at once. A subtree is
-      usually versioned on its own rather than tagged, so pass --since too.
+      draft and a repository draft can be in flight at once. By default the reader uses the project's declared tag namespace.
       On 'change' and 'note': the one project to act on, rather than every
       project this branch touched.
 

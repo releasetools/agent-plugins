@@ -259,13 +259,16 @@ function inspect(url, candidate, policy = "after-merge", tip = null) {
           : "missing",
   };
 }
-function workflow(url, name, candidate, kind, watch) {
+function workflowRepository(url) {
   const repo =
     /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(
       url,
     )?.[1];
   if (!repo)
     throw Error("Cannot identify GitHub repository for configured workflow");
+  return repo;
+}
+function workflow(repo, name, candidate, kind, watch) {
   const gh = (...args) =>
     execFileSync("gh", [...args, "--repo", repo], { encoding: "utf8" });
   const args = [
@@ -284,7 +287,7 @@ function workflow(url, name, candidate, kind, watch) {
     JSON.parse(gh(...args)).find(
       (r) =>
         r.headSha === candidate.commit &&
-        (kind === "tag"
+        (kind !== "checks"
           ? r.event === "push" && r.headBranch === candidate.tag
           : !r.event.startsWith("pull_request")),
     );
@@ -369,7 +372,13 @@ function main([command, ...args]) {
   if (commits.some((sha) => !history.includes(sha)))
     throw Error("Commit outside first-parent release history");
   if (!range && metadata.policy !== "after-merge")
-    return { ...metadata, tags: [] };
+    return command === "publish"
+      ? {
+          ...metadata,
+          tags: [],
+          error: "Only after-merge policy permits publication by this helper",
+        }
+      : { ...metadata, tags: [] };
   let tags = [];
   const seen = new Set();
   for (const commit of new Set(commits)) {
@@ -397,7 +406,7 @@ function main([command, ...args]) {
           ["missing", "local-only"].includes(row.state)
         ) {
           const outcome = workflow(
-            url,
+            workflowRepository(url),
             historical.release.publish,
             candidate,
             "owner",
@@ -417,10 +426,21 @@ function main([command, ...args]) {
     if (tags.some((row) => row.state === "conflict"))
       return { ...metadata, tags, error: "Conflicting release tags" };
     const selected = tags.filter((row) => row.state !== "published");
+    const repo =
+      tags.length && (declared.release.publish || declared.release.checks)
+        ? workflowRepository(url)
+        : null;
+    if (declared.release.publish && selected.length > 3)
+      return {
+        ...metadata,
+        tags,
+        error:
+          "GitHub starts tag workflows for at most three new tags in one atomic push",
+      };
     for (const row of selected)
       if (
         declared.release.checks &&
-        workflow(url, declared.release.checks, row, "checks", true) !==
+        workflow(repo, declared.release.checks, row, "checks", true) !==
           "success"
       )
         throw Error("Checks pending or failed for " + row.commit);
@@ -465,15 +485,25 @@ function main([command, ...args]) {
           error: "Tag push failed. See the confirmed ref states.",
         };
     }
-    if (declared.release.publish)
-      for (const row of tags)
-        row.publication = workflow(
-          url,
-          declared.release.publish,
-          row,
-          "tag",
-          true,
-        );
+    if (declared.release.publish) {
+      for (const row of tags) row.publication = "unconfirmed";
+      try {
+        for (const row of tags)
+          row.publication = workflow(
+            repo,
+            declared.release.publish,
+            row,
+            "tag",
+            true,
+          );
+      } catch (error) {
+        return {
+          ...metadata,
+          tags,
+          error: "Cannot observe publication: " + error.message,
+        };
+      }
+    }
   }
   return { ...metadata, tags };
 }

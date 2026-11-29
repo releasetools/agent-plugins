@@ -22,12 +22,15 @@ function commit() {
   return git("rev-parse", "HEAD");
 }
 function policy(sha) {
-  return JSON.parse(
-    execFileSync(process.execPath, [helper, "policy", "--commit", sha], {
-      cwd,
-      encoding: "utf8",
-    }),
-  );
+  return call("policy", "--commit", sha);
+}
+function refused(run) {
+  try {
+    run();
+  } catch (error) {
+    return JSON.parse(error.stdout);
+  }
+  throw Error("Expected refusal");
 }
 beforeEach(() => {
   cwd = mkdtempSync(path.join(tmpdir(), "tag-policy-"));
@@ -244,7 +247,11 @@ test("manual and workflow owners leave publication to their owner and historical
   writeFileSync(filename, afterMerge.replace("after-merge", "manual"));
   const start = bump("1.0.0"),
     manual = bump("2.0.0");
-  expect(call("publish", "--commit", manual)).toMatchObject({
+  expect(refused(() => call("publish", "--commit", manual))).toMatchObject({
+    owner: "user",
+    error: expect.any(String),
+  });
+  expect(call("plan", "--commit", manual)).toMatchObject({
     owner: "user",
     tags: [],
   });
@@ -256,7 +263,10 @@ test("manual and workflow owners leave publication to their owner and historical
     ),
   );
   const workflowSha = bump("3.0.0");
-  expect(call("publish", "--commit", workflowSha)).toMatchObject({
+  expect(refused(() => call("publish", "--commit", workflowSha))).toMatchObject(
+    { owner: "workflow", error: expect.any(String) },
+  );
+  expect(call("plan", "--commit", workflowSha)).toMatchObject({
     owner: "workflow",
     tags: [],
   });
@@ -304,30 +314,7 @@ test("checks use the release SHA and existing tags still observe the exact publi
     ),
   );
   const sha = bump("1.0.0");
-  const bin = path.join(cwd, ".git", "fake-bin");
-  mkdirSync(bin);
-  const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-  const url = "https://github.com/example/release.git";
-  writeFileSync(
-    path.join(bin, "git"),
-    `#!/usr/bin/env node
-const a=process.argv.slice(2);
-if(a.join(' ')==='remote get-url --push --all -- origin'){console.log(${JSON.stringify(url)});process.exit(0);}
-process.exit(require('node:child_process').spawnSync(${JSON.stringify(realGit)},a.map(arg=>arg===${JSON.stringify(url)}?${JSON.stringify(remote)}:arg),{stdio:'inherit'}).status ?? 1);
-`,
-    { mode: 0o755 },
-  );
-  const results = path.join(cwd, ".git", "runs.json");
-  const gh = path.join(bin, "gh");
-  writeFileSync(
-    gh,
-    `#!/usr/bin/env node
-const a=process.argv.slice(2),fs=require('node:fs');
-if(a[0]!=='run'||a[1]!=='list'||a[a.indexOf('--repo')+1]!=='example/release'||a[a.indexOf('--commit')+1]!==${JSON.stringify(sha)})process.exit(2);
-console.log(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(results)}))[a[a.indexOf('--workflow')+1]]));
-`,
-    { mode: 0o755 },
-  );
+  const { execute, results } = forge(remote, sha);
   const run = {
     databaseId: 123,
     headSha: sha,
@@ -336,14 +323,6 @@ console.log(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(results)}
     status: "completed",
     conclusion: "failure",
   };
-  const execute = () =>
-    JSON.parse(
-      execFileSync(process.execPath, [helper, "publish", "--commit", sha], {
-        cwd,
-        env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH },
-        stdio: ["ignore", "pipe", "pipe"],
-      }),
-    );
   writeFileSync(
     results,
     JSON.stringify({ "checks.yml": [run], "publish.yml": [] }),
@@ -378,4 +357,150 @@ console.log(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(results)}
     state: "published",
     publication: "success",
   });
+});
+
+function forge(remote, sha) {
+  const bin = path.join(cwd, ".git", "fake-bin");
+  mkdirSync(bin);
+  const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const url = "https://github.com/example/release.git";
+  writeFileSync(
+    path.join(bin, "git"),
+    `#!/usr/bin/env node
+const a=process.argv.slice(2);
+if(a.join(' ')==='remote get-url --push --all -- origin'){console.log(${JSON.stringify(url)});process.exit(0);}
+process.exit(require('node:child_process').spawnSync(${JSON.stringify(realGit)},a.map(arg=>arg===${JSON.stringify(url)}?${JSON.stringify(remote)}:arg),{stdio:'inherit'}).status ?? 1);
+`,
+    { mode: 0o755 },
+  );
+  const results = path.join(cwd, ".git", "runs.json");
+  const gh = path.join(bin, "gh");
+  writeFileSync(
+    gh,
+    `#!/usr/bin/env node
+const a=process.argv.slice(2),fs=require('node:fs');
+if(a[0]!=='run'||a[1]!=='list'||a[a.indexOf('--repo')+1]!=='example/release'||a[a.indexOf('--commit')+1]!==${JSON.stringify(sha)})process.exit(2);
+console.log(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(results)}))[a[a.indexOf('--workflow')+1]]));
+`,
+    { mode: 0o755 },
+  );
+  return {
+    results,
+    execute: (...args) =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [helper, ...(args.length ? args : ["publish", "--commit", sha])],
+          {
+            cwd,
+            env: {
+              ...process.env,
+              PATH: bin + path.delimiter + process.env.PATH,
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        ),
+      ),
+  };
+}
+
+function multi(policy, projects) {
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  tagging: " +
+      policy +
+      "\n  publish: publish.yml\nprojects:\n  - path: [" +
+      projects.join(",") +
+      "]\n    manifest: package.json\n    tag: '{project}/v{version}'\n",
+  );
+  for (const name of projects) {
+    mkdirSync(path.join(cwd, name), { recursive: true });
+    writeFileSync(path.join(cwd, name, "package.json"), '{"version":"1.0.0"}');
+  }
+}
+test("a tag workflow refuses four new refs before signing and permits three beside an existing tag", () => {
+  const remote = setupRelease();
+  multi("after-merge", ["a", "b", "c", "d"]);
+  const sha = commit();
+  git("push", "-q", "origin", "main");
+  const { execute, results } = forge(remote, sha);
+  const runs = ["a", "b", "c", "d"].map((p) => ({
+    headSha: sha,
+    headBranch: p + "/v1.0.0",
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+  }));
+  writeFileSync(results, JSON.stringify({ "publish.yml": runs }));
+  expect(refused(execute).error).toMatch(/three|3/);
+  expect(git("tag")).toBe("");
+  expect(git("--git-dir=" + remote, "tag")).toBe("");
+  git("tag", "-s", "-m", "existing", "a/v1.0.0", sha);
+  git("push", "-q", "origin", "refs/tags/a/v1.0.0");
+  expect(execute().tags.map((row) => row.publication)).toEqual([
+    "success",
+    "success",
+    "success",
+    "success",
+  ]);
+});
+test("unknown workflow destination refuses before local or remote tag writes", () => {
+  const remote = setupRelease();
+  multi("after-merge", ["a", "b"]);
+  const sha = commit();
+  git("push", "-q", "origin", "main");
+  expect(() => call("publish", "--commit", sha)).toThrow();
+  expect(git("tag")).toBe("");
+  expect(git("--git-dir=" + remote, "tag")).toBe("");
+});
+test("a workflow observation error returns published ref evidence", () => {
+  const remote = setupRelease();
+  multi("after-merge", ["a", "b"]);
+  const sha = commit();
+  git("push", "-q", "origin", "main");
+  const { execute, results } = forge(remote, sha);
+  writeFileSync(results, "invalid workflow response");
+  expect(refused(execute)).toMatchObject({
+    error: expect.any(String),
+    tags: [
+      { state: "published", publication: "unconfirmed" },
+      { state: "published", publication: "unconfirmed" },
+    ],
+  });
+});
+test("workflow audit keeps a project unconfirmed when only another tag has a successful run", () => {
+  const remote = setupRelease();
+  const start = commit();
+  multi("workflow", ["a", "b"]);
+  const sha = commit();
+  git("push", "-q", "origin", "main");
+  const { execute, results } = forge(remote, sha);
+  const base = { headSha: sha, status: "completed", conclusion: "success" };
+  writeFileSync(
+    results,
+    JSON.stringify({
+      "publish.yml": [
+        { ...base, event: "push", headBranch: "a/v1.0.0" },
+        { ...base, event: "workflow_dispatch", headBranch: "main" },
+      ],
+    }),
+  );
+  const rows = execute("missing", "--since", start, "--until", sha).tags;
+  expect(rows.find((r) => r.project === "b").state).toBe("unconfirmed");
+});
+test("the full release checks every ownership mode before root-tag prechecks", () => {
+  const read = (name) =>
+    readFileSync(
+      new URL(
+        "../plugins/release/skills/" + name + "/SKILL.md",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+  const release = read("release");
+  expect(release.indexOf("For every tagging policy")).toBeGreaterThan(0);
+  expect(release.indexOf("For every tagging policy")).toBeLessThan(
+    release.indexOf("rt release::prechecks <version>"),
+  );
+  expect(read("prepare")).toMatch(/declared tag namespace/);
 });

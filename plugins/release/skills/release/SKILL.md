@@ -61,7 +61,7 @@ merge instead of step 5. For `workflow`, observe the named workflow or use
 the dispatch procedure only when the user requested dispatch. Never create
 a tag directly under workflow ownership.
 
-For an explicit manual release, resolve the selected project's declared
+For every tagging policy, resolve the selected project's declared
 tag template first. The `rt release::prechecks` and dispatch commands below
 support the root `v{version}` form. Stop before preparation if the selected
 namespace needs a different tag, or a multi-project declaration leaves it
@@ -79,8 +79,8 @@ rules 24 to 29 say what each refuses.
 distribution as the registry knows it, which is not always the repository's
 name or the package a reader imports.
 
-The release tag is `v<version>`, as defined by the conventions. There is no
-tag-shape setting in `.releasetools.yaml`.
+The full release procedure supports `v{version}`. The separate `tag` skill
+publishes declared project-prefixed tags for confirmed after-merge releases.
 
 A repository declaring several projects releases one of them at a time. Take
 the one the user named, as `--path <dir>` or in words, and ask when they named

@@ -123,8 +123,12 @@ Under `dispatch` it runs `publish` with the version and the release commit, and
 the workflow creates the tag. `/release:init-repo` declares which, and changes the
 publish workflow to match.
 
-The release tag is `v<version>`, as defined by the conventions. There is no
-tag-shape setting in `.releasetools.yaml`.
+Projects declare tag templates in `.releasetools.yaml`. The full `release`
+procedure supports the root template `v{version}` for every policy. The
+`tag` skill also publishes project-prefixed tags for confirmed after-merge
+commits. When a GitHub workflow publishes on tag push, one atomic push
+can create at most three new tags. Existing remote tags do not count.
+[GitHub Actions push events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push)
 
 `bump` is the command the project declares for setting its version, which every
 ecosystem ships: `uv version {version}`, `npm version {version}
@@ -214,8 +218,7 @@ guessed from the prose.
 `--path <dir>` releases a subtree: a plugin in a monorepo, a package in a
 workspace. The range covers only the commits that touched it, the entry lands
 in `<dir>/CHANGELOG.md`, and the scratch file is that subtree's own, so a
-subtree draft and a repository draft can be in flight at once. A subtree is
-usually versioned on its own rather than tagged, so pass `--since` with it.
+subtree draft and a repository draft can be in flight at once. The reader uses the project's declared tag namespace. Pass `--since` to select an explicit baseline.
 
 ```shell
 /release:prepare 0.3.0 --path plugins/release
