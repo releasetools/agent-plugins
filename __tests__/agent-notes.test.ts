@@ -700,6 +700,111 @@ describe("where one change's entry goes", () => {
     expect(text).toBe(existing);
   });
 
+  it.each([
+    [
+      "an unwrapped paragraph",
+      "`/release:tag` publishes signed project tags at their confirmed merge commits.",
+      "`/release:tag` publishes signed project tags at their\nconfirmed merge commits.",
+    ],
+    [
+      "a wrapped paragraph",
+      "`/release:tag` publishes signed project tags at their\nconfirmed merge commits.",
+      "`/release:tag` publishes signed project tags at their confirmed merge commits.",
+    ],
+    [
+      "several paragraphs",
+      "Tags name the merged commit.\n\nThe release keeps its existing notes.",
+      "Tags name the\nmerged commit.\n\nThe release keeps\nits existing notes.",
+    ],
+    [
+      "prose after a fenced example",
+      "````text\n```\n\nAn example.\n````\n\nTags name the merged commit.",
+      "Tags name the\nmerged commit.",
+    ],
+  ])(
+    "preserves %s when the note differs only in soft wrapping",
+    (_name, held, entry) => {
+      const before = existing.replace("The first thing.", held);
+      const result = insertEntry(before, {
+        version: "0.4.0",
+        date: "2026-09-19",
+        section: "Added",
+        entry,
+      });
+
+      expect(result).toEqual({ text: before, added: false });
+    },
+  );
+
+  it.each([
+    [
+      "a paragraph prefix",
+      "Tags name commits. Releases keep notes.",
+      "Tags name commits.",
+    ],
+    [
+      "a paragraph suffix",
+      "Releases keep notes. Tags name commits.",
+      "Tags name commits.",
+    ],
+    [
+      "paragraph boundaries",
+      "Tags name commits.\n\nReleases keep notes.",
+      "Tags name commits. Releases keep notes.",
+    ],
+    ["a space hard break", "Tags name  \ncommits.", "Tags name commits."],
+    ["a backslash hard break", "Tags name\\\ncommits.", "Tags name commits."],
+    ["inline spaces", "Tags  name commits.", "Tags name commits."],
+    [
+      "indented code",
+      "Example:\n\n    Tags name\n    commits.",
+      "Tags name commits.",
+    ],
+    [
+      "a fenced paragraph",
+      "```text\n\nTags name commits.\n\n```",
+      "Tags name commits.",
+    ],
+    [
+      "fenced wrapping",
+      "~~~text\nTags name\ncommits.\n~~~",
+      "~~~text\nTags name commits.\n~~~",
+    ],
+    [
+      "list boundaries",
+      "Tags name commits.\n- Releases keep notes.",
+      "Tags name commits. - Releases keep notes.",
+    ],
+    [
+      "numbered list boundaries",
+      "Tags name commits.\n1. Releases keep notes.",
+      "Tags name commits. 1. Releases keep notes.",
+    ],
+    [
+      "a short setext heading",
+      "Tags name commits.\n--",
+      "Tags name commits. --",
+    ],
+    ["a setext heading", "Tags name commits.\n---", "Tags name commits. ---"],
+    ["a block quote", "> Tags name\ncommits.", "> Tags name commits."],
+    [
+      "table rows",
+      "Tags | Notes\n--- | ---\nkept | kept",
+      "Tags | Notes --- | --- kept | kept",
+    ],
+  ])("inserts an entry distinct in %s", (_name, held, entry) => {
+    const before = existing.replace("The first thing.", held);
+    const result = insertEntry(before, {
+      version: "0.4.0",
+      date: "2026-09-19",
+      section: "Added",
+      entry,
+    });
+
+    expect(result.added).toBe(true);
+    expect(result.text).toContain(`${held}\n\n${entry}\n\n### Fixed`);
+  });
+
   it("writes without a category where the change declared no type", () => {
     const { text } = insertEntry(null, {
       version: "0.1.0",
@@ -839,6 +944,37 @@ describe("one change, from the branch it is on", () => {
     expect(
       fs.readFileSync(path.join(root, "plugins/docket/CHANGELOG.md"), "utf8"),
     ).toContain("Docket reads a second line.");
+  });
+
+  it("leaves the changelog unchanged when a repeated note is rewrapped", () => {
+    const root = repository();
+    declare(
+      root,
+      "projects:\n  - path: plugins/docket\n    manifest: plugin.json\n    changelog: CHANGELOG.md\n",
+    );
+    project(root, "0.2.0", "# docket\n\n## 0.1.0 - 2026-09-01\n\nFirst.\n");
+    commit(root, "feat: the project", {});
+    branch(root);
+    commit(root, "fix(docket): preserve notes", {
+      "plugins/docket/skills/x.md": "# x\n",
+    });
+    const argv = ["note", "--base", "main", "--stdin"];
+    const first = json(
+      root,
+      argv,
+      "`/release:tag` publishes signed project tags.\n",
+    );
+    const file = path.join(root, "plugins/docket/CHANGELOG.md");
+    const before = fs.readFileSync(file, "utf8");
+    const second = json(
+      root,
+      argv,
+      "`/release:tag` publishes\nsigned project tags.\n",
+    );
+
+    expect(first.wrote[0].added).toBe(true);
+    expect(second.wrote[0].added).toBe(false);
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
   });
 
   it("withholds the changelog entry when a legacy project has no tag namespace", () => {

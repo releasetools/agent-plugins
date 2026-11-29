@@ -5,6 +5,14 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.10.1 - 2026-11-29
+
+### Fixed
+
+`/release:write` leaves an existing changelog note unchanged when ordinary
+paragraphs differ only in line wrapping. Distinct paragraphs and Markdown
+blocks remain separate entries.
+
 ## 0.10.0 - 2026-11-29
 
 ### Added
