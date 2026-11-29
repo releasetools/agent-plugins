@@ -27,8 +27,7 @@ stop; the fix is a person's decision, not a retry.
 
 ## What the repository declares
 
-The synchronized main checkout's `.releasetools.yaml` supplies the release
-settings. Step 1 locates and updates that checkout before reading the file:
+The synchronized default branch selects the release branch. The selected branch supplies the release settings.
 
 ```yaml
 projects:
@@ -114,7 +113,7 @@ work:
 ```bash
 git -C "<main-worktree>" status --porcelain
 git -C "<main-worktree>" branch --show-current
-git fetch origin
+git fetch origin "refs/heads/<default-branch>:refs/remotes/origin/<default-branch>"
 git -C "<main-worktree>" merge-base --is-ancestor HEAD "refs/remotes/origin/<default-branch>"
 git -C "<main-worktree>" merge --ff-only "refs/remotes/origin/<default-branch>"
 ```
@@ -125,23 +124,28 @@ Now read `.releasetools.yaml` in the main checkout and resolve `<branch>`.
 Configuration in an unrelated feature worktree does not select the release.
 
 Resolve `../../bin/agent-tags.mjs` relative to this skill as `<tag-helper>`.
-Check the selected project against that same main checkout before creating
-the release worktree or running prechecks. Use the declared project path
-(`.` for the root). Include `--dispatch` whenever this release will
-dispatch the workflow, whether selected by configuration or by request.
-A later choice to dispatch requires repeating this check with `--dispatch`.
+Resolve the fetched release tip to `RELEASE_BASE`. Read its release settings with
+`git show "$RELEASE_BASE:.releasetools.yaml"`. Require its branch setting
+(defaulting to the remote default) to select the same branch. Use its project
+and trigger to choose the operation. Include `--dispatch` whenever dispatching.
 
 ```bash
-cd "<main-worktree>"
-node "<tag-helper>" check-project "<path>" [--dispatch]
+git fetch --no-tags origin "refs/heads/<branch>"
+RELEASE_BASE=$(git rev-parse --verify "FETCH_HEAD^{commit}")
+node "<tag-helper>" check-project "<path>" --commit "$RELEASE_BASE" [--dispatch]
 ```
+
+Use the returned policy to select the publication owner. Under `workflow`, only
+observe or explicitly dispatch its workflow. Under `after-merge`, use the tag
+helper on the confirmed merge. A later choice to dispatch requires another
+project check with `--dispatch`.
 
 For a release from the default branch, `<publication-worktree>` is the
 existing main checkout. For another release branch, create a separate
 publication worktree at an unused path outside main:
 
 ```bash
-git worktree add --detach "<publication-worktree>" "refs/remotes/origin/<branch>"
+git worktree add --detach "<publication-worktree>" "$RELEASE_BASE"
 ```
 
 For a resumed nondefault release, reuse its separate publication worktree
@@ -174,7 +178,7 @@ Choose an unused linked-worktree path outside main, and keep one writer per
 worktree. If creation fails, stop before editing.
 
 ```bash
-git worktree add --no-track -b release/v<version> "<preparation-worktree>" "refs/remotes/origin/<branch>"
+git worktree add --no-track -b release/v<version> "<preparation-worktree>" "$RELEASE_BASE"
 cd "<preparation-worktree>"
 ```
 
@@ -207,7 +211,7 @@ seeing.
 git diff
 git add -- <release-files>
 git commit --message "Release <version>"
-git push --set-upstream origin refs/heads/release/v<version>
+git push --set-upstream --no-follow-tags origin refs/heads/release/v<version>
 ```
 
 `<release-files>` names the reviewed files from this release, including any
@@ -249,12 +253,12 @@ object ID as `RELEASE_SHA`:
 
 ```bash
 RELEASE_SHA=$(gh pr view <pr> --json mergeCommit --jq '.mergeCommit.oid')
-git fetch origin
-git merge-base --is-ancestor "$RELEASE_SHA" "refs/remotes/origin/<branch>"
+git fetch --no-tags origin "refs/heads/<branch>"
+git merge-base --is-ancestor "$RELEASE_SHA" FETCH_HEAD
 ```
 
 Keep the same ownership of the main checkout. Check that it is still clean
-and on the default branch, then repeat step 1's ancestry check and fast-forward
+and on the default branch, then repeat step 1's default-branch fetch, ancestry check and fast-forward
 against the freshly fetched default branch. Never switch the preparation
 worktree to the default branch.
 
@@ -300,8 +304,19 @@ the same version, since no tag was created.
 
 ## 5. Publish
 
-`trigger` decides who creates the tag: this step under `tag`, the `publish`
-workflow under `dispatch`.
+Read the landed settings with `git show "$RELEASE_SHA:.releasetools.yaml"`
+and repeat the project check for the chosen operation:
+
+```bash
+node "<tag-helper>" check-project "<path>" --commit "$RELEASE_SHA" [--dispatch]
+```
+
+Stop if the branch, selected project, publication owner or trigger differs
+from the verified release plan. Use the landed workflow names and require
+their configured checks on this SHA before publication. Under `workflow`,
+observe the workflow or dispatch it when explicitly requested. Under
+`after-merge`, pass the confirmed SHA and target repository to the tag helper.
+Only the `manual` owner can use the direct tag command below.
 
 ### Under `tag`: push the tag
 
@@ -311,7 +326,7 @@ signing key Git configuration selects.
 ```bash
 git tag --sign v<version> "$RELEASE_SHA" --message "v<version>"
 git verify-tag v<version>
-git push origin refs/tags/v<version>
+git push origin refs/tags/v<version> --no-follow-tags
 ```
 
 Auto mode refuses a tag push that no allow rule covers, since the push
@@ -348,7 +363,7 @@ Where the branch has moved on, put a branch at the release commit and dispatch
 on that instead, so commits merged after the release never ride along:
 
 ```bash
-git push origin "$RELEASE_SHA:refs/heads/publish/v<version>"
+git push --no-follow-tags origin "$RELEASE_SHA:refs/heads/publish/v<version>"
 ```
 
 Note the newest dispatched run before dispatching, so the one this starts can

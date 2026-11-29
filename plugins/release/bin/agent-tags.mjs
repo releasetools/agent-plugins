@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 import { readFileSync, realpathSync } from "node:fs";
 import { changelogVersions, versionIn } from "./agent-notes.mjs";
@@ -72,20 +74,65 @@ function remoteTip(url, branch) {
   );
   return revision(listing[0]);
 }
-function synchronize() {
+function repositoryOf(url) {
+  if (path.isAbsolute(url)) return realpathSync(url);
+  // These transports share a project namespace on GitHub and GitLab.
+  const match =
+    /^(?:https:\/\/|ssh:\/\/git@|git@)((?:github|gitlab)\.[a-z0-9.-]+)([/:])([\w.-]+(?:\/[\w.-]+)+)$/iu.exec(
+      url,
+    );
+  if (
+    !match ||
+    (url.startsWith("git@") ? ":" : "/") !== match[2] ||
+    match[3].split("/").some((part) => part === "." || part === "..")
+  )
+    throw Error("Cannot identify publication repository");
+  return match[1].toLowerCase() + "/" + match[3].replace(/\.git$/u, "");
+}
+function synchronize(expected) {
   if (git("rev-parse", "--is-shallow-repository").trim() !== "false")
     throw Error("A complete release history is required");
   const remotes = lines(git("remote"));
-  const remote = remotes.includes("origin")
-    ? "origin"
-    : remotes.length === 1
-      ? remotes[0]
-      : null;
-  if (!remote) throw Error("Cannot select an unambiguous publication remote");
+  let configured;
+  try {
+    configured = git("config", "--get", "checkout.defaultRemote").trimEnd();
+  } catch (error) {
+    if (error.status !== 1) throw error;
+  }
+  const remote = configured || (remotes.length === 1 && remotes[0]);
+  if (!remotes.includes(remote))
+    throw Error("Cannot select an unambiguous publication remote");
+  const fetchUrls = lines(git("remote", "get-url", "--all", "--", remote));
   const urls = lines(git("remote", "get-url", "--push", "--all", "--", remote));
-  if (urls.length !== 1)
+  if (urls.length !== 1 || fetchUrls.length !== 1)
     throw Error("Expected one publication destination for " + remote);
   const url = urls[0];
+  const repository = repositoryOf(fetchUrls[0]);
+  if (
+    repositoryOf(url) !== repository ||
+    (expected !== undefined && repositoryOf(expected) !== repository)
+  )
+    throw Error("Publication repository differs from the confirmed repository");
+  // Freeze the checked destination for the named remote that pre-push hooks receive.
+  const pushConfig = [
+    "-c",
+    "remote." + remote + ".pushurl=",
+    "-c",
+    "remote." + remote + ".pushurl=" + url,
+  ];
+  if (
+    expected &&
+    git(
+      ...pushConfig,
+      "remote",
+      "get-url",
+      "--push",
+      "--all",
+      "--",
+      remote,
+    ).trimEnd() !== url
+  )
+    throw Error("Cannot pin the confirmed publication repository");
   const head = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(
     git("ls-remote", "--symref", "--", url, "HEAD"),
   )?.[1];
@@ -101,6 +148,7 @@ function synchronize() {
   }
   return {
     remote,
+    pushConfig,
     url,
     branch,
     tip,
@@ -221,7 +269,13 @@ function workflowTarget(oid, candidate, tip) {
     git("rev-parse", origin + "^{commit}").trim() === candidate.commit
   );
 }
-function inspect(url, candidate, policy = "after-merge", tip = null) {
+function inspect(
+  url,
+  candidate,
+  policy = "after-merge",
+  tip = null,
+  expectedOid,
+) {
   const ref = "refs/tags/" + candidate.tag;
   git("check-ref-format", ref);
   const local = git("for-each-ref", "--format=%(refname)%09%(objectname)", ref)
@@ -250,13 +304,14 @@ function inspect(url, candidate, policy = "after-merge", tip = null) {
   );
   return {
     ...candidate,
-    state: !valid
-      ? "conflict"
-      : remoteOid
-        ? "published"
-        : local
-          ? "local-only"
-          : "missing",
+    state:
+      !valid || (expectedOid && remoteOid && expectedOid !== remoteOid)
+        ? "conflict"
+        : remoteOid
+          ? "published"
+          : local
+            ? "local-only"
+            : "missing",
   };
 }
 function workflowRepository(url) {
@@ -268,7 +323,55 @@ function workflowRepository(url) {
     throw Error("Cannot identify GitHub repository for configured workflow");
   return repo;
 }
-function workflow(repo, name, candidate, kind, watch) {
+function ownerAudit(repo, name, candidate, singleProject) {
+  const runs = JSON.parse(
+    execFileSync(
+      "gh",
+      [
+        "run",
+        "list",
+        "--repo",
+        repo,
+        "--workflow",
+        name,
+        "--limit",
+        "100",
+        "--json",
+        "displayTitle,event,headSha,headBranch,status,conclusion",
+      ],
+      { encoding: "utf8" },
+    ),
+  );
+  const title = "Release v" + candidate.version;
+  const run = runs.find(
+    (r) =>
+      (r.event === "push" &&
+        r.headBranch === candidate.tag &&
+        r.headSha === candidate.commit) ||
+      (singleProject &&
+        r.event === "workflow_dispatch" &&
+        r.displayTitle === title + " at " + candidate.commit),
+  );
+  const outcome = (r) =>
+    r.status === "completed" ? r.conclusion || "unconfirmed" : "pending";
+  if (run) {
+    const result = outcome(run);
+    return result === "success"
+      ? { assessment: "missing-after-workflow" }
+      : { state: "unconfirmed", assessment: "workflow-" + result };
+  }
+  const ambiguous = runs.find(
+    (r) =>
+      r.event === "workflow_dispatch" &&
+      (r.displayTitle === title || r.displayTitle === title + " at HEAD"),
+  );
+  return {
+    state: "unconfirmed",
+    assessment: "workflow-unconfirmed",
+    ...(singleProject && ambiguous && { observed: outcome(ambiguous) }),
+  };
+}
+function workflow(repo, name, candidate, kind) {
   const gh = (...args) =>
     execFileSync("gh", [...args, "--repo", repo], { encoding: "utf8" });
   const args = [
@@ -293,13 +396,12 @@ function workflow(repo, name, candidate, kind, watch) {
     );
   let run = findRun();
   const deadline = Date.now() + 120_000;
-  while (watch && !run && Date.now() < deadline) {
+  while (!run && Date.now() < deadline) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
     run = findRun();
   }
   if (!run) return "pending";
   if (run.status === "completed") return run.conclusion;
-  if (!watch) return "pending";
   try {
     gh("run", "watch", String(run.databaseId), "--exit-status");
   } catch (error) {
@@ -334,16 +436,51 @@ function permissionRules(client) {
   rules.permissions.allow.push("Bash(node " + helper + " publish --commit *)");
   return rules;
 }
-function main([command, ...args]) {
+async function pushVerified(remote, pushConfig, verified) {
+  const tx = spawn("git", ["update-ref", "--no-deref", "--stdin"], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const closed = once(tx, "close");
+  const replies = createInterface({ input: tx.stdout });
+  try {
+    tx.stdin.write(
+      "start\n" +
+        [...verified]
+          .map(([ref, oid]) => "verify " + ref + " " + oid + "\n")
+          .join("") +
+        "prepare\n",
+    );
+    for await (const reply of replies) {
+      if (reply !== "prepare: ok") continue;
+      const refs = [...verified.keys()];
+      if (git("for-each-ref", "--format=%(symref)", ...refs).trim())
+        throw Error("Publication requires direct tag refs");
+      git(
+        ...pushConfig,
+        "push",
+        "--atomic",
+        "--no-follow-tags",
+        "--",
+        remote,
+        ...refs.map((ref) => ref + ":" + ref),
+      );
+      return;
+    }
+    throw Error("Could not lock the verified release tags");
+  } finally {
+    tx.stdin.end();
+    await closed;
+  }
+}
+async function main([command, ...args]) {
   if (command === "check-project") {
-    const [project, dispatch] = args;
-    if (
-      !project ||
-      args.length > 2 ||
-      (dispatch !== undefined && dispatch !== "--dispatch")
-    )
-      throw Error("Expected check-project PROJECT [--dispatch]");
-    const declared = declaration("HEAD");
+    const project = args.shift();
+    const commit =
+      args[0] === "--commit" ? revision(args.splice(0, 2)[1]) : "HEAD";
+    const dispatch = args[0] === "--dispatch";
+    if (!project || args.length !== Number(dispatch))
+      throw Error("Expected check-project PROJECT [--commit SHA] [--dispatch]");
+    const declared = declaration(commit);
     const prefix = config.projectTagPrefix(declared?.projects ?? [], project);
     if (prefix)
       throw Error(
@@ -358,7 +495,7 @@ function main([command, ...args]) {
           project +
           " in a multi-project dispatch",
       );
-    return { project };
+    return { project, ...policyOf(declared) };
   }
   if (command === "impact") {
     if (args.length !== 4 || args[0] !== "--base" || args[2] !== "--commit")
@@ -386,6 +523,12 @@ function main([command, ...args]) {
     return policyOf(declaration(revision(args[1])));
   let commits = [];
   let range;
+  let repository;
+  if (command === "publish") {
+    if (args.at(-2) !== "--repository" || !args.at(-1))
+      throw Error("Expected the confirmed --repository URL after the commits");
+    repository = args.splice(-2)[1];
+  }
   if (
     command === "missing" &&
     args.length === 4 &&
@@ -404,7 +547,8 @@ function main([command, ...args]) {
     }
   } else
     throw Error("Expected policy, plan, publish or missing with exact commits");
-  const { remote, url, branch, tip, declared, history } = synchronize();
+  const { remote, pushConfig, url, branch, tip, declared, history } =
+    synchronize(repository);
   for (const sha of range ?? commits) revision(sha);
   const metadata = { ...policyOf(declared), branch, tip };
   if (range) {
@@ -450,18 +594,15 @@ function main([command, ...args]) {
           policy === "workflow" &&
           ["missing", "local-only"].includes(row.state)
         ) {
-          const outcome = workflow(
-            workflowRepository(url),
-            historical.release.publish,
-            candidate,
-            "owner",
-            false,
+          Object.assign(
+            row,
+            ownerAudit(
+              workflowRepository(url),
+              historical.release.publish,
+              candidate,
+              projects(historical).size === 1,
+            ),
           );
-          row.assessment =
-            outcome === "success"
-              ? "missing-after-workflow"
-              : "workflow-" + outcome;
-          if (outcome !== "success") row.state = "unconfirmed";
         }
       }
       if (!range || row.state !== "published") tags.push(row);
@@ -486,44 +627,36 @@ function main([command, ...args]) {
     for (const row of selected)
       if (
         declared.release.checks &&
-        workflow(repo, declared.release.checks, row, "checks", true) !==
-          "success"
+        workflow(repo, declared.release.checks, row, "checks") !== "success"
       )
         throw Error("Checks pending or failed for " + row.commit);
+    const verified = new Map();
     for (const row of selected) {
       if (row.state === "missing")
         git("tag", "-s", "-m", row.tag, "--", row.tag, row.commit);
-      if (
-        !verifyTag(
-          git("rev-parse", "refs/tags/" + row.tag).trim(),
-          row.tag,
-          row.commit,
-        )
-      )
+      const ref = "refs/tags/" + row.tag;
+      const oid = git("rev-parse", ref).trim();
+      if (!verifyTag(oid, row.tag, row.commit))
         throw Error("Invalid local tag " + row.tag);
+      verified.set(ref, oid);
     }
     if (selected.length) {
-      if (
-        git("remote", "get-url", "--push", "--all", "--", remote).trimEnd() !==
-        url
-      )
-        throw Error("Publication destination changed before push");
       let failure;
       try {
-        git(
-          "push",
-          "--atomic",
-          "--no-follow-tags",
-          "--",
-          remote,
-          ...selected.map(
-            (row) => "refs/tags/" + row.tag + ":refs/tags/" + row.tag,
-          ),
-        );
+        await pushVerified(remote, pushConfig, verified);
       } catch (error) {
         failure = error;
       }
-      tags = tags.map((row) => ({ ...row, ...inspect(url, row) }));
+      tags = tags.map((row) => ({
+        ...row,
+        ...inspect(
+          url,
+          row,
+          row.policy,
+          tip,
+          verified.get("refs/tags/" + row.tag),
+        ),
+      }));
       if (failure || tags.some((row) => row.state !== "published"))
         return {
           ...metadata,
@@ -540,7 +673,6 @@ function main([command, ...args]) {
             declared.release.publish,
             row,
             "tag",
-            true,
           );
       } catch (error) {
         return {
@@ -554,7 +686,7 @@ function main([command, ...args]) {
   return { ...metadata, tags };
 }
 try {
-  const result = main(process.argv.slice(2));
+  const result = await main(process.argv.slice(2));
   console.log(typeof result === "string" ? result : JSON.stringify(result));
   if (
     result.error ||

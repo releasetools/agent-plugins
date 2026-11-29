@@ -11,6 +11,10 @@ The standalone release-notes plugin's releases are in
 
 `/release:tag impact` checks whether merging a review would change a declared project version under after-merge tagging.
 
+### Fixed
+
+Tag publication checks the receipt repository and locks the signed refs through the push. Release preparation and publication check the project at their respective commits. Workflow audits identify dispatches by the released version and source SHA.
+
 ## 0.9.0 - 2026-11-29
 
 ### Added

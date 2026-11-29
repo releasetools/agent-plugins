@@ -59,6 +59,8 @@ test("policy reads a reviewed commit and permits unconfigured and legacy manual 
   });
 });
 function call(command, ...args) {
+  if (command === "publish" && !args.includes("--repository"))
+    args.push("--repository", path.join(cwd, ".git", "remote.git"));
   return JSON.parse(
     execFileSync(process.execPath, [helper, command, ...args], {
       cwd,
@@ -413,8 +415,8 @@ function forge(remote, sha) {
     path.join(bin, "git"),
     `#!/usr/bin/env node
 const a=process.argv.slice(2);
-if(a.join(' ')==='remote get-url --push --all -- origin'){console.log(${JSON.stringify(url)});process.exit(0);}
-process.exit(require('node:child_process').spawnSync(${JSON.stringify(realGit)},a.map(arg=>arg===${JSON.stringify(url)}?${JSON.stringify(remote)}:arg),{stdio:'inherit'}).status ?? 1);
+if(['remote get-url --all -- origin','remote get-url --push --all -- origin'].includes(a.join(' ')) || (a[0]==='-c' && a.includes('get-url'))){console.log(${JSON.stringify(url)});process.exit(0);}
+process.exit(require('node:child_process').spawnSync(${JSON.stringify(realGit)},a.map(arg=>arg.replace(${JSON.stringify(url)},${JSON.stringify(remote)})),{stdio:'inherit'}).status ?? 1);
 `,
     { mode: 0o755 },
   );
@@ -424,7 +426,7 @@ process.exit(require('node:child_process').spawnSync(${JSON.stringify(realGit)},
     gh,
     `#!/usr/bin/env node
 const a=process.argv.slice(2),fs=require('node:fs');
-if(a[0]!=='run'||a[1]!=='list'||a[a.indexOf('--repo')+1]!=='example/release'||a[a.indexOf('--commit')+1]!==${JSON.stringify(sha)})process.exit(2);
+if(a[0]!=='run'||a[1]!=='list'||a[a.indexOf('--repo')+1]!=='example/release'||(a.includes('--commit')&&a[a.indexOf('--commit')+1]!==${JSON.stringify(sha)}))process.exit(2);
 console.log(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(results)}))[a[a.indexOf('--workflow')+1]]));
 `,
     { mode: 0o755 },
@@ -435,7 +437,18 @@ console.log(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(results)}
       JSON.parse(
         execFileSync(
           process.execPath,
-          [helper, ...(args.length ? args : ["publish", "--commit", sha])],
+          [
+            helper,
+            ...(args.length
+              ? args
+              : [
+                  "publish",
+                  "--commit",
+                  sha,
+                  "--repository",
+                  "ssh://git@github.com/example/release",
+                ]),
+          ],
           {
             cwd,
             env: {
@@ -548,7 +561,7 @@ test("the full release checks every ownership mode before root-tag prechecks", (
     release.indexOf("rt release::prechecks <version>"),
   );
   expect(release).toMatch(
-    /cd "<main-worktree>"\nnode "<tag-helper>" check-project "<path>" \[--dispatch\]/,
+    /check-project "<path>" --commit "\$RELEASE_BASE" \[--dispatch\]/,
   );
   expect(read("prepare")).toMatch(/declared tag namespace/);
 });
@@ -558,7 +571,7 @@ test("full release rejects mixed-template dispatch for an unprefixed project", (
     "release:\n  publish: publish.yml\n  trigger: [tag, dispatch]\nprojects:\n  - path: app\n    manifest: package.json\n    tag: 'v{version}'\n  - path: tools\n    manifest: package.json\n    tag: 'tools/v{version}'\n",
   );
   commit();
-  expect(call("check-project", "app")).toEqual({ project: "app" });
+  expect(call("check-project", "app")).toMatchObject({ project: "app" });
   expect(() => call("check-project", "app", "--dispatch")).toThrow(
     /multi-project dispatch/,
   );
@@ -569,7 +582,7 @@ test("full release rejects mixed-template dispatch for an unprefixed project", (
     "release:\n  publish: publish.yml\n  trigger: dispatch\nprojects:\n  - path: app\n    manifest: package.json\n",
   );
   commit();
-  expect(call("check-project", "app", "--dispatch")).toEqual({
+  expect(call("check-project", "app", "--dispatch")).toMatchObject({
     project: "app",
   });
 });
@@ -597,4 +610,118 @@ test("checks-only publication reuses an existing signed tag without resolving a 
   expect(git("--git-dir=" + remote, "rev-parse", "refs/tags/v1.0.0")).toBe(
     before,
   );
+});
+
+test("the receipt binds a synchronized fork and upstream to their own publications", () => {
+  const upstream = setupRelease();
+  const sha = bump("1.0.0");
+  const fork = path.join(cwd, ".git", "fork.git");
+  git("clone", "--bare", "-q", upstream, fork);
+  git("remote", "rename", "origin", "upstream");
+  git("remote", "add", "origin", fork);
+  const publish = () =>
+    call("publish", "--commit", sha, "--repository", upstream);
+  expect(publish).toThrow(/unambiguous/);
+  git("config", "checkout.defaultRemote", "origin");
+  expect(publish).toThrow(/repository/);
+  git("config", "checkout.defaultRemote", "upstream");
+  git("remote", "set-url", "--push", "upstream", fork);
+  expect(publish).toThrow(/repository/);
+  expect(git("tag")).toBe("");
+  git("remote", "set-url", "--push", "upstream", upstream);
+  git("config", "url." + fork + ".pushInsteadOf", upstream);
+  expect(publish().tags[0].state).toBe("published");
+  expect(git("--git-dir=" + upstream, "tag")).toBe("v1.0.0");
+  expect(git("--git-dir=" + fork, "tag")).toBe("");
+});
+
+test("each verified tag is locked against concurrent writers through the named-ref hook", () => {
+  const remote = setupRelease();
+  const first = bump("1.0.0");
+  const second = bump("2.0.0");
+  const other = path.join(cwd, ".git", "other-worktree");
+  git("worktree", "add", "-q", "--detach", other, first);
+  const hooks = path.join(cwd, ".git", "hooks");
+  git("config", "core.hooksPath", hooks);
+  writeFileSync(
+    path.join(hooks, "pre-push"),
+    '#!/bin/sh\ntest "$1" = origin || exit 1\nwhile read -r ref oid destination old; do\n' +
+      '  test "$ref" = "$destination" || exit 1\n' +
+      `  if git -C "${other}" update-ref -d "$ref" "$oid"; then exit 1; fi\n` +
+      "done\n",
+    { mode: 0o755 },
+  );
+  expect(
+    call("publish", "--commit", first, "--commit", second).tags.map(
+      (r) => r.state,
+    ),
+  ).toEqual(["published", "published"]);
+  for (const tag of ["v1.0.0", "v2.0.0"]) {
+    const ref = "refs/tags/" + tag;
+    const oid = git("rev-parse", ref);
+    expect(git("--git-dir=" + remote, "rev-parse", ref)).toBe(oid);
+    git("update-ref", ref, oid, oid);
+  }
+});
+
+test("full releases read the branch and landed policy independently of HEAD", () => {
+  setupRelease();
+  const main = bump("1.0.0");
+  git("switch", "-qc", "stable");
+  multi("workflow", ["a", "b"]);
+  const prefixed = commit();
+  const file = path.join(cwd, ".releasetools.yaml");
+  writeFileSync(
+    file,
+    "release:\n  tagging: workflow\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
+  );
+  const landed = commit();
+  git("switch", "-q", "main");
+  expect(call("check-project", ".", "--commit", main)).toMatchObject({
+    policy: "after-merge",
+  });
+  expect(() => call("check-project", "a", "--commit", prefixed)).toThrow(
+    /a\/v\{version\}/,
+  );
+  expect(
+    call("check-project", ".", "--commit", landed, "--dispatch"),
+  ).toMatchObject({ policy: "workflow" });
+});
+
+test("dispatch audit reads the release version and commit independently of the workflow head", () => {
+  const remote = setupRelease();
+  const start = bump("0.9.0");
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  tagging: workflow\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
+  );
+  const sha = bump("1.0.0");
+  const { execute, results } = forge(remote, sha);
+  const run = {
+    databaseId: 42,
+    event: "workflow_dispatch",
+    headSha: start,
+    status: "completed",
+    conclusion: "failure",
+  };
+  const audit = (displayTitle, headSha) => {
+    writeFileSync(
+      results,
+      JSON.stringify({ "publish.yml": [{ ...run, displayTitle, headSha }] }),
+    );
+    return execute("missing", "--since", start, "--until", sha).tags[0];
+  };
+  expect(audit("Release v1.0.0 at " + sha, start)).toMatchObject({
+    state: "unconfirmed",
+    assessment: "workflow-failure",
+  });
+  expect(audit("Release v1.0.0", sha)).toMatchObject({
+    state: "unconfirmed",
+    assessment: "workflow-unconfirmed",
+    observed: "failure",
+  });
+  expect(audit("Release v1.0.0 at " + start, sha)).toMatchObject({
+    state: "unconfirmed",
+    assessment: "workflow-unconfirmed",
+  });
 });

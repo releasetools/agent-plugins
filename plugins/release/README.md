@@ -73,7 +73,7 @@ adds [the rules that let it through](skills/preflight/rules.json) to
 repository's `.claude/settings.json`, which reaches every machine that clones
 it once committed. It shows every missing line and asks first.
 In Codex, `$release:preflight` prepares a rule scoped to the installed
-helper’s absolute path and its `publish --commit` command. Reinstall the
+helper’s absolute path and its `publish --commit` command. Supply the confirmed target repository as the final `--repository URL` argument. Reinstall the
 rule when a plugin upgrade changes that path.
 
 ## What it needs
