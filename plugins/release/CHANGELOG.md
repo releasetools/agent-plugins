@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.10.0 - 2026-11-29
+
+### Added
+
+`/release:tag impact` checks whether merging a review would change a declared project version under after-merge tagging.
+
 ## 0.9.0 - 2026-11-29
 
 ### Added

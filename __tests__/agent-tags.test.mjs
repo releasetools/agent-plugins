@@ -92,6 +92,51 @@ function bump(version) {
   git("push", "-q", "origin", "main");
   return sha;
 }
+test("impact checks the prospective tree against the target without changing the checkout", () => {
+  setupRelease();
+  const start = bump("1.0.0");
+  git("switch", "-qc", "readme");
+  writeFileSync(path.join(cwd, "README.md"), "usage");
+  const docs = commit();
+  git("switch", "-q", "main");
+  const target = bump("1.1.0");
+  const impact = (base, sha) => call("impact", "--base", base, "--commit", sha);
+  expect(impact(target, docs)).toMatchObject({
+    policy: "after-merge",
+    changesVersion: false,
+  });
+  expect(impact(start, target)).toMatchObject({
+    policy: "after-merge",
+    changesVersion: true,
+  });
+  expect(git("rev-parse", "HEAD")).toBe(target);
+  expect(git("status", "--porcelain")).toBe("");
+  expect(git("tag", "-l")).toBe("");
+  git("switch", "-qc", "other", start);
+  writeFileSync(path.join(cwd, "package.json"), '{"version":"1.2.0"}');
+  const conflict = commit();
+  expect(() => impact(target, conflict)).toThrow(/merge-tree/);
+});
+
+test("impact uses the prospective policy and the net version across the review", () => {
+  const manual = commit();
+  expect(call("impact", "--base", manual, "--commit", manual)).toMatchObject({
+    policy: "manual",
+    changesVersion: null,
+  });
+  setupRelease();
+  const version = bump("1.0.0");
+  writeFileSync(path.join(cwd, "README.md"), "documentation after the bump");
+  const head = commit();
+  expect(call("impact", "--base", manual, "--commit", head)).toMatchObject({
+    policy: "after-merge",
+    changesVersion: true,
+  });
+  expect(
+    call("impact", "--base", version, "--commit", head).changesVersion,
+  ).toBe(false);
+});
+
 test("a rejected local hook leaves the signed tag for a retry and sends only exact refs", () => {
   const remote = setupRelease();
   const sha = bump("1.0.0");

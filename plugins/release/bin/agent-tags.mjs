@@ -143,11 +143,11 @@ function manifest(commit, project, group) {
     throw Error("No readable manifest at " + commit + ":" + project);
   return { version, manifests };
 }
-function transitions(commit, declared) {
+function firstParent(commit) {
+  return git("rev-list", "--parents", "-1", commit).trim().split(" ")[1];
+}
+function transitions(commit, declared, parent = firstParent(commit)) {
   const result = [];
-  const parent = git("rev-list", "--parents", "-1", commit)
-    .trim()
-    .split(" ")[1];
   const before = projects(parent ? declaration(parent) : null);
   const after = projects(declared);
   for (const [project, group] of after) {
@@ -359,6 +359,26 @@ function main([command, ...args]) {
           " in a multi-project dispatch",
       );
     return { project };
+  }
+  if (command === "impact") {
+    if (args.length !== 4 || args[0] !== "--base" || args[2] !== "--commit")
+      throw Error("Expected impact --base TARGET_SHA --commit REVIEW_SHA");
+    const base = revision(args[1]);
+    const tree = git(
+      "merge-tree",
+      "--write-tree",
+      base,
+      revision(args[3]),
+    ).trim();
+    const declared = declaration(tree);
+    const policy = policyOf(declared);
+    return {
+      ...policy,
+      changesVersion:
+        policy.policy === "after-merge"
+          ? transitions(tree, declared, base).length > 0
+          : null,
+    };
   }
   if (command === "permissions" && args.length === 1)
     return permissionRules(args[0]);
