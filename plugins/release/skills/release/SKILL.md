@@ -65,7 +65,9 @@ For every tagging policy, resolve the selected project's declared
 tag template first. The `rt release::prechecks` and dispatch commands below
 support the root `v{version}` form. Stop before preparation if the selected
 namespace needs a different tag, or a multi-project declaration leaves it
-unspecified. Name the unsupported project and tag.
+unspecified. Multi-project dispatch requires a project path in the workflow
+inputs. The dispatch command below accepts only version and commit, so it
+cannot dispatch a multi-project release, including one with a root tag.
 
 Under `tag`, step 5 signs and pushes the tag and the push starts `publish`.
 Under `dispatch`, step 5 runs `publish` with the version and the release
@@ -122,6 +124,18 @@ including a checkout ahead of the remote. A failed fetch stops the release.
 Now read `.releasetools.yaml` in the main checkout and resolve `<branch>`.
 Configuration in an unrelated feature worktree does not select the release.
 
+Resolve `../../bin/agent-tags.mjs` relative to this skill as `<tag-helper>`.
+Check the selected project against that same main checkout before creating
+the release worktree or running prechecks. Use the declared project path
+(`.` for the root). Include `--dispatch` whenever this release will
+dispatch the workflow, whether selected by configuration or by request.
+A later choice to dispatch requires repeating this check with `--dispatch`.
+
+```bash
+cd "<main-worktree>"
+node "<tag-helper>" check-project "<path>" [--dispatch]
+```
+
 For a release from the default branch, `<publication-worktree>` is the
 existing main checkout. For another release branch, create a separate
 publication worktree at an unused path outside main:
@@ -132,7 +146,7 @@ git worktree add --detach "<publication-worktree>" "refs/remotes/origin/<branch>
 
 For a resumed nondefault release, reuse its separate publication worktree
 only when it belongs to this release and is clean. Never borrow another
-agent's worktree. Run the prechecks from the selected publication checkout:
+agent's worktree.
 
 ```bash
 cd "<publication-worktree>"

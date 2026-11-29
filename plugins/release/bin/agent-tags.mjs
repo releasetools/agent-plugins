@@ -335,6 +335,31 @@ function permissionRules(client) {
   return rules;
 }
 function main([command, ...args]) {
+  if (command === "check-project") {
+    const [project, dispatch] = args;
+    if (
+      !project ||
+      args.length > 2 ||
+      (dispatch !== undefined && dispatch !== "--dispatch")
+    )
+      throw Error("Expected check-project PROJECT [--dispatch]");
+    const declared = declaration("HEAD");
+    const prefix = config.projectTagPrefix(declared?.projects ?? [], project);
+    if (prefix)
+      throw Error(
+        "Full release prechecks cannot verify " +
+          prefix +
+          "v{version} for " +
+          project,
+      );
+    if (dispatch && projects(declared).size > 1)
+      throw Error(
+        "The workflow inputs cannot identify " +
+          project +
+          " in a multi-project dispatch",
+      );
+    return { project };
+  }
   if (command === "permissions" && args.length === 1)
     return permissionRules(args[0]);
   if (command === "policy" && args.length === 2 && args[0] === "--commit")
@@ -427,7 +452,8 @@ function main([command, ...args]) {
       return { ...metadata, tags, error: "Conflicting release tags" };
     const selected = tags.filter((row) => row.state !== "published");
     const repo =
-      tags.length && (declared.release.publish || declared.release.checks)
+      (tags.length && declared.release.publish) ||
+      (selected.length && declared.release.checks)
         ? workflowRepository(url)
         : null;
     if (declared.release.publish && selected.length > 3)

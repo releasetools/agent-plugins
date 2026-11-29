@@ -124,7 +124,9 @@ the workflow creates the tag. `/release:init-repo` declares which, and changes t
 publish workflow to match.
 
 Projects declare tag templates in `.releasetools.yaml`. The full `release`
-procedure supports the root template `v{version}` for every policy. The
+procedure supports the root template `v{version}` for every policy. Full
+release dispatch requires a single declared project because the workflow
+inputs identify only the version and commit. The
 `tag` skill also publishes project-prefixed tags for confirmed after-merge
 commits. When a GitHub workflow publishes on tag push, one atomic push
 can create at most three new tags. Existing remote tags do not count.

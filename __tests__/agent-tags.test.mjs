@@ -502,5 +502,54 @@ test("the full release checks every ownership mode before root-tag prechecks", (
   expect(release.indexOf("For every tagging policy")).toBeLessThan(
     release.indexOf("rt release::prechecks <version>"),
   );
+  expect(release).toMatch(
+    /cd "<main-worktree>"\nnode "<tag-helper>" check-project "<path>" \[--dispatch\]/,
+  );
   expect(read("prepare")).toMatch(/declared tag namespace/);
+});
+test("full release rejects mixed-template dispatch for an unprefixed project", () => {
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  publish: publish.yml\n  trigger: [tag, dispatch]\nprojects:\n  - path: app\n    manifest: package.json\n    tag: 'v{version}'\n  - path: tools\n    manifest: package.json\n    tag: 'tools/v{version}'\n",
+  );
+  commit();
+  expect(call("check-project", "app")).toEqual({ project: "app" });
+  expect(() => call("check-project", "app", "--dispatch")).toThrow(
+    /multi-project dispatch/,
+  );
+  expect(() => call("check-project", "tools")).toThrow(/tools\/v\{version\}/);
+  expect(() => call("check-project", "undeclared")).toThrow(/declared path/);
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  publish: publish.yml\n  trigger: dispatch\nprojects:\n  - path: app\n    manifest: package.json\n",
+  );
+  commit();
+  expect(call("check-project", "app", "--dispatch")).toEqual({
+    project: "app",
+  });
+});
+test("checks-only publication reuses an existing signed tag without resolving a workflow destination", () => {
+  const remote = setupRelease();
+  const file = path.join(cwd, ".releasetools.yaml");
+  writeFileSync(
+    file,
+    readFileSync(file, "utf8").replace(
+      "tagging: after-merge",
+      "tagging: after-merge\n  checks: tests.yml",
+    ),
+  );
+  const sha = bump("1.0.0");
+  expect(() => call("publish", "--commit", sha)).toThrow(
+    /Cannot identify GitHub repository/,
+  );
+  expect(git("tag")).toBe("");
+  git("tag", "-s", "-m", "existing", "v1.0.0", sha);
+  git("push", "-q", "origin", "refs/tags/v1.0.0");
+  const before = git("--git-dir=" + remote, "rev-parse", "refs/tags/v1.0.0");
+  expect(call("publish", "--commit", sha).tags).toMatchObject([
+    { state: "published", commit: sha },
+  ]);
+  expect(git("--git-dir=" + remote, "rev-parse", "refs/tags/v1.0.0")).toBe(
+    before,
+  );
 });
