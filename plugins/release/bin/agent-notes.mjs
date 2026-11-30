@@ -848,6 +848,73 @@ function headingNames(line, version) {
   return named !== null && named[1] === version;
 }
 
+const LITERAL_HTML = [
+  [
+    /^ {0,3}<(?:pre|script|style|textarea)(?:[ \t>]|$)/i,
+    (line) => /<\/(?:pre|script|style|textarea)>/i.test(line),
+  ],
+  [/^ {0,3}<!--/, (line) => line.includes("-->")],
+  [/^ {0,3}<\?/, (line) => line.includes("?>")],
+  [/^ {0,3}<![a-z]/i, (line) => line.includes(">")],
+  [/^ {0,3}<!\[CDATA\[/, (line) => line.includes("]]>")],
+];
+
+function entryBlocks(text) {
+  const blocks = [];
+  let block = [];
+  let fence = null;
+  let htmlEnd = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (fence === null && htmlEnd === null && /^[ \t]*$/.test(line)) {
+      if (block.length > 0) blocks.push(block);
+      block = [];
+      continue;
+    }
+    block.push(line);
+    if (fence === null) {
+      htmlEnd ??= LITERAL_HTML.find(([start]) => start.test(line))?.[1] ?? null;
+      if (htmlEnd !== null) {
+        if (htmlEnd(line)) htmlEnd = null;
+        continue;
+      }
+    }
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      if (fence === null) {
+        fence = marker[1];
+      } else if (
+        marker[1][0] === fence[0] &&
+        marker[1].length >= fence.length &&
+        marker[2].trim() === ""
+      ) {
+        fence = null;
+      }
+    }
+  }
+  if (block.length > 0) blocks.push(block);
+
+  return blocks.map((lines) => {
+    const raw = lines.join("\n");
+    // shortcut: only unindented prose folds, extend this when notes need other Markdown forms.
+    const markup = lines.some((line) => {
+      let code = null;
+      for (const ticks of line.match(/`+/g) ?? []) {
+        if (code === null) code = ticks;
+        else if (code === ticks) code = null;
+      }
+      return (
+        code !== null ||
+        /^(?:[ \t]|#{1,6}(?:[ \t]|$)|>|[-+*](?:[ \t]|$)|\d+[.)](?:[ \t]|$)|`{3,}|~{3,}|\[)/.test(
+          line,
+        ) ||
+        /^(?:[-*_][ \t]*){3,}$|^[-=]+[ \t]*$/.test(line) ||
+        /[<>|\\]| {2}$/.test(line)
+      );
+    });
+    return markup ? raw : raw.replace(/ ?\n/g, " ");
+  });
+}
+
 /**
  * Puts one entry in the section for a version, creating what is missing.
  *
@@ -881,7 +948,13 @@ export function insertEntry(text, { version, date, section, entry }) {
   }
 
   const inside = lines.slice(start + 1, end);
-  if (inside.join("\n").includes(body)) {
+  const held = entryBlocks(inside.join("\n"));
+  const wanted = entryBlocks(body);
+  if (
+    held.some((_block, index) =>
+      wanted.every((block, offset) => held[index + offset] === block),
+    )
+  ) {
     return { text, added: false };
   }
 
