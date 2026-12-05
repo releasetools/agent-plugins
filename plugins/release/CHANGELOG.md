@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.10.2 - 2026-12-05
+
+### Fixed
+
+Manual tag releases publish verified signed tags with `gw push --tag`. This path requires git-worktrees 0.15.0 or newer and Git 2.46 or newer, and refuses a default remote that differs from the release remote. `/release:preflight` prepares the tag-push permission for Claude Code and Codex.
+
 ## 0.10.1 - 2026-11-29
 
 ### Fixed

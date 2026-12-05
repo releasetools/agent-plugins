@@ -46,3 +46,6 @@ commits, tags, pushes, publishes, or picks a version.
 `release` also needs [releasetools/cli](https://github.com/releasetools/cli)
 v0.4.0 or newer for its checks and bump, and authenticated `gh` for the pull
 request and workflows. It reads the bundled `prepare` skill for its entry.
+Manual releases with the `tag` trigger also need `git-worktrees` 0.15.0 or
+newer and Git 2.46 or newer. They publish with `gw push --tag` to the default
+remote, which must match the selected release remote.

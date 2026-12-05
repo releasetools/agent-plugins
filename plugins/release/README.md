@@ -72,8 +72,8 @@ adds [the rules that let it through](skills/preflight/rules.json) to
 `~/.claude/settings.json`, and `/release:preflight project` to the
 repository's `.claude/settings.json`, which reaches every machine that clones
 it once committed. It shows every missing line and asks first.
-In Codex, `$release:preflight` prepares a rule scoped to the installed
-helper’s absolute path and its `publish --commit` command. Supply the confirmed target repository as the final `--repository URL` argument. Reinstall the
+In Codex, `$release:preflight` prepares a rule for `gw push --tag` and one
+scoped to the installed helper's absolute path and its `publish --commit` command. Supply the confirmed target repository as the final `--repository URL` argument. Reinstall the
 rule when a plugin upgrade changes that path.
 
 ## What it needs
@@ -89,7 +89,12 @@ which installs as `technical-writer@mihaibojin`.
 `release` also needs [releasetools/cli](https://github.com/releasetools/cli)
 v0.4.0 or newer for the checks and bump
 (`brew install releasetools/tap/releasetools-cli`), and authenticated `gh`
-for the pull request and workflows.
+for the pull request and workflows. Manual releases with the `tag` trigger
+also require [git-worktrees](https://github.com/MihaiBojin/worktrees) 0.15.0 or
+newer and Git 2.46 or newer. Check these before preparation. The signed tag is
+published with `gw push --tag v<version>` to `checkout.defaultRemote`, or the
+sole remote when that setting is absent. That remote must match the release
+remote. A refusal stops the release.
 
 ## What it reads
 

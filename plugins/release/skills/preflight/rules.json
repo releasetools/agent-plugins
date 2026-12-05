@@ -3,7 +3,7 @@
     "allow": [
       "Bash(git tag --sign v*)",
       "Bash(git verify-tag v*)",
-      "Bash(git push origin refs/tags/v*)"
+      "Bash(gw push --tag v*)"
     ],
     "deny": [
       "Bash(git push * --force)",

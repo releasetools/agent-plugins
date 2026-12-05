@@ -110,9 +110,12 @@ describe("/release:preflight", () => {
     for (const command of [
       'git tag --sign v1.2.3 "$RELEASE_SHA" --message "v1.2.3"',
       "git verify-tag v1.2.3",
-      "git push origin refs/tags/v1.2.3",
+      "gw push --tag v1.2.3",
     ]) {
       expect(WANTED.allow.some((rule) => matches(rule, command))).toBe(true);
+    }
+    for (const command of ["git push origin refs/tags/v1.2.3", "gw push"]) {
+      expect(WANTED.allow.some((rule) => matches(rule, command))).toBe(false);
     }
     for (const rule of WANTED.allow) {
       expect(RELEASE).toContain(
@@ -132,7 +135,7 @@ describe("/release:preflight", () => {
       expect(WANTED.deny.some((rule) => matches(rule, forced))).toBe(true);
     }
     const commands = RELEASE.split("\n").filter((line) =>
-      /^git (push|tag) /.test(line),
+      /^(git (push|tag)|gw push) /.test(line),
     );
     expect(commands.length).toBeGreaterThan(0);
     for (const command of commands) {
@@ -202,6 +205,7 @@ it("prepares publisher rules for the installed helper and exact subcommand", () 
   expect(rules("codex")).toBe(
     "prefix_rule(pattern=" +
       JSON.stringify(["node", helper, "publish", "--commit"]) +
-      ', decision="allow")',
+      ', decision="allow")\n' +
+      'prefix_rule(pattern=["gw","push","--tag"], decision="allow")',
   );
 });

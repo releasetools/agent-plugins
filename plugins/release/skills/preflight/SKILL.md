@@ -24,21 +24,24 @@ to push the tag, since the push publishes, unless an allow rule covers it. The
 deny rules refuse a forced push or a moved tag, which the allow rules'
 trailing `*` would otherwise admit.
 
-The rules cover the tag a release pushes to `origin`. A repository whose
-release remote has another name needs its own push rule.
+Manual releases publish with `gw push --tag` to the default remote selected
+by `checkout.defaultRemote`, or the sole remote when that setting is absent.
+Claude Code's rule covers names beginning with `v`; Codex's rule covers any
+explicit tag name. Neither grants a branch push or a direct `git push`.
 
 Resolve `../../bin/agent-tags.mjs` relative to this file as `HELPER`. It
 prints permission candidates for its installed path. If a client or
 repository prohibits tag publication, stop and report that restriction.
 
-In Codex run `node HELPER permissions codex`. Show the literal rule and the
+In Codex run `node HELPER permissions codex`. Show both literal rules and the
 selected rules file, `~/.codex/rules/release.rules` for user scope or
 `.codex/rules/release.rules` for project scope. Ask for the scope if none
 was supplied. Copy existing contents into a temporary candidate and append
-the generated rule if absent. Preserve all existing rules, including direct
+each generated rule if absent. Preserve all existing rules, including direct
 push denials. Run `codex execpolicy check --rules TEMP -- node HELPER publish
---commit SHA` with the installed path and a full example commit. Show the
-diff, ask whether to install it, and copy only on approval. Stop there in Codex.
+--commit SHA` with the installed path and a full example commit. Also run
+`codex execpolicy check --rules TEMP -- gw push --tag v1.2.3`. Both commands
+must be allowed by the candidate. Show the diff, ask whether to install it, and copy only on approval. Stop there in Codex.
 In Claude Code continue below.
 
 An allow rule lets every Claude Code session the file covers run that
@@ -79,8 +82,9 @@ every rule, and stop.
 
 Write the file and every missing line in your reply, allow and deny apart,
 then ask: add them, or stop. Say that the allow lines let any session that
-file covers sign a `v` tag and push it to `origin` without asking, and that
-the push starts whatever the repository publishes on a tag.
+file covers sign a `v` tag and publish it with `gw push --tag` to the default
+remote without asking, and run the installed helper's after-merge publisher.
+A tag push starts whatever the repository publishes on that tag.
 
 ## 4. Write
 
