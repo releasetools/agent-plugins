@@ -424,7 +424,8 @@ function permissionRules(client) {
     return (
       "prefix_rule(pattern=" +
       JSON.stringify(["node", helper, "publish", "--commit"]) +
-      ', decision="allow")'
+      ', decision="allow")\n' +
+      'prefix_rule(pattern=["gw","push","--tag"], decision="allow")'
     );
   if (client !== "claude")
     throw Error("Expected permissions claude or permissions codex");

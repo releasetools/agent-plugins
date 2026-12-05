@@ -13,6 +13,8 @@ allowed-tools:
   - Bash(gh:*)
   - Bash(glab:*)
   - Bash(rt:*)
+  - Bash(gw version)
+  - Bash(gw push --tag v*)
   - Read
   - Write
 ---
@@ -139,6 +141,20 @@ Use the returned policy to select the publication owner. Under `workflow`, only
 observe or explicitly dispatch its workflow. Under `after-merge`, use the tag
 helper on the confirmed merge. A later choice to dispatch requires another
 project check with `--dispatch`.
+
+For manual tagging with the `tag` trigger, check the installed tools before
+preparation:
+
+```bash
+gw version
+git --version
+```
+
+This path requires `gw` from `git-worktrees` 0.15.0 or newer and Git 2.46 or
+newer. Stop if either is missing or older. `gw` selects `checkout.defaultRemote`,
+or the sole remote when that setting is absent. Require that remote to be the
+release remote selected above; stop if it differs or is ambiguous. Check this
+selection again before publishing the tag.
 
 For a release from the default branch, `<publication-worktree>` is the
 existing main checkout. For another release branch, create a separate
@@ -326,13 +342,17 @@ signing key Git configuration selects.
 ```bash
 git tag --sign v<version> "$RELEASE_SHA" --message "v<version>"
 git verify-tag v<version>
-git push origin refs/tags/v<version> --no-follow-tags
+gw push --tag v<version>
 ```
 
-Auto mode refuses a tag push that no allow rule covers, since the push
-publishes. Where the client refuses it, say that `/release:preflight` adds
-[the rules](../preflight/rules.json) that let it through, and stop: the tag
-is the user's to push, or theirs to allow.
+`gw push --tag` publishes only the named local tag to the default remote and
+verifies the remote object. It preserves annotations and signatures, and
+refuses a conflicting remote tag. Stop if publication is refused or cannot
+be confirmed. Never fall back to `git push`.
+
+If the client denies publication, say that `/release:preflight` prepares the
+[permission rules](../preflight/rules.json), and stop. Installing those rules
+requires the user's approval.
 
 Pushing the tag is the release. Where the repository declares a `publish`
 workflow, watch it to the end:
