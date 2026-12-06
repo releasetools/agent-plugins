@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.11.0 - 2026-12-06
+
+### Added
+
+`/release:tag` can publish historical releases after a successful validation dispatch from the release branch when no validation run exists for the release commit. The configured checks workflow must use the exact title `Validate at FULL_SHA` and check out that commit in every validation job.
+
 ## 0.10.2 - 2026-12-05
 
 ### Fixed

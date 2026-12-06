@@ -376,7 +376,7 @@ function ownerAudit(repo, name, candidate, singleProject) {
     ...(singleProject && ambiguous && { observed: outcome(ambiguous) }),
   };
 }
-function workflow(repo, name, candidate, kind) {
+function workflow(repo, name, candidate, kind, branch) {
   const gh = (...args) =>
     execFileSync("gh", [...args, "--repo", repo], { encoding: "utf8" });
   const args = [
@@ -384,21 +384,30 @@ function workflow(repo, name, candidate, kind) {
     "list",
     "--workflow",
     name,
-    "--commit",
-    candidate.commit,
     "--limit",
     "100",
     "--json",
-    "databaseId,headSha,headBranch,event,status,conclusion",
+    "databaseId,displayTitle,headSha,headBranch,event,status,conclusion",
   ];
-  const findRun = () =>
-    JSON.parse(gh(...args)).find(
+  const findRun = () => {
+    const run = JSON.parse(gh(...args, "--commit", candidate.commit)).find(
       (r) =>
         r.headSha === candidate.commit &&
         (kind !== "checks"
           ? r.event === "push" && r.headBranch === candidate.tag
-          : !r.event.startsWith("pull_request")),
+          : r.event !== "workflow_dispatch" &&
+            !r.event.startsWith("pull_request")),
     );
+    if (run || kind !== "checks") return run;
+    return JSON.parse(
+      gh(...args, "--event", "workflow_dispatch", "--branch", branch),
+    ).find(
+      (r) =>
+        r.event === "workflow_dispatch" &&
+        r.headBranch === branch &&
+        r.displayTitle === "Validate at " + candidate.commit,
+    );
+  };
   let run = findRun();
   const deadline = Date.now() + 120_000;
   while (!run && Date.now() < deadline) {
@@ -633,7 +642,8 @@ async function main([command, ...args]) {
     for (const row of selected)
       if (
         declared.release.checks &&
-        workflow(repo, declared.release.checks, row, "checks") !== "success"
+        workflow(repo, declared.release.checks, row, "checks", branch) !==
+          "success"
       )
         throw Error("Checks pending or failed for " + row.commit);
     const verified = new Map();
