@@ -406,6 +406,147 @@ test("checks use the release SHA and existing tags still observe the exact publi
   });
 });
 
+test.each(["main", "stable"])(
+  "checks accept an exact historical dispatch from release branch %s",
+  (branch) => {
+    const remote = setupRelease();
+    const filename = path.join(cwd, ".releasetools.yaml");
+    writeFileSync(
+      filename,
+      readFileSync(filename, "utf8").replace(
+        "tagging: after-merge",
+        "tagging: after-merge\n  checks: checks.yml\n  branch: " + branch,
+      ),
+    );
+    const sha = bump("1.0.0");
+    const head = bump("1.0.0");
+    if (branch !== "main") {
+      git("branch", branch);
+      git("push", "-q", "origin", branch);
+    }
+    const { execute, results } = forge(remote, sha);
+    writeFileSync(
+      results,
+      JSON.stringify({
+        "checks.yml": [
+          ...Array.from({ length: 100 }, () => ({
+            headSha: head,
+            headBranch: "feature",
+            event: "pull_request",
+            status: "completed",
+            conclusion: "success",
+          })),
+          {
+            databaseId: 123,
+            displayTitle: "Validate at " + sha,
+            headSha: head,
+            headBranch: branch,
+            event: "workflow_dispatch",
+            status: "completed",
+            conclusion: "success",
+          },
+        ],
+      }),
+    );
+    expect(execute().tags[0]).toMatchObject({
+      commit: sha,
+      state: "published",
+    });
+    expect(git("--git-dir=" + remote, "rev-parse", "v1.0.0^{commit}")).toBe(
+      sha,
+    );
+    git("verify-tag", "v1.0.0");
+  },
+);
+
+test.each([
+  ["another commit", (older) => ({ displayTitle: "Validate at " + older })],
+  ["another branch", () => ({ headBranch: "feature" })],
+])("a dispatch at the release SHA cannot validate %s", (_reason, overrides) => {
+  const remote = setupRelease();
+  const filename = path.join(cwd, ".releasetools.yaml");
+  writeFileSync(
+    filename,
+    readFileSync(filename, "utf8").replace(
+      "tagging: after-merge",
+      "tagging: after-merge\n  checks: checks.yml",
+    ),
+  );
+  const older = bump("1.0.0");
+  const sha = bump("1.1.0");
+  const { execute, results } = forge(remote, sha);
+  writeFileSync(
+    results,
+    JSON.stringify({
+      "checks.yml": [
+        {
+          databaseId: 123,
+          displayTitle: "Validate at " + sha,
+          headSha: sha,
+          headBranch: "main",
+          event: "workflow_dispatch",
+          status: "completed",
+          conclusion: "success",
+          ...overrides(older),
+        },
+      ],
+    }),
+  );
+  expect(() => execute()).toThrow(/Checks pending or failed/);
+  expect(git("tag")).toBe("");
+  expect(git("--git-dir=" + remote, "tag")).toBe("");
+});
+
+test.each([
+  ["another SHA", () => ({ displayTitle: "Validate at " + "0".repeat(40) })],
+  [
+    "a partial SHA",
+    (sha) => ({ displayTitle: "Validate at " + sha.slice(0, 12) }),
+  ],
+  [
+    "a longer title",
+    (sha) => ({ displayTitle: "Validate at " + sha + " extra" }),
+  ],
+  ["another branch", () => ({ headBranch: "feature" })],
+  ["a pull request", () => ({ event: "pull_request" })],
+  ["a target pull request", () => ({ event: "pull_request_target" })],
+  ["a push title", () => ({ event: "push" })],
+  ["a failed dispatch", () => ({ conclusion: "failure" })],
+])("historical checks refuse %s before signing", (_reason, overrides) => {
+  const remote = setupRelease();
+  const filename = path.join(cwd, ".releasetools.yaml");
+  writeFileSync(
+    filename,
+    readFileSync(filename, "utf8").replace(
+      "tagging: after-merge",
+      "tagging: after-merge\n  checks: checks.yml",
+    ),
+  );
+  const sha = bump("1.0.0");
+  const head = bump("1.0.0");
+  const { execute, results } = forge(remote, sha);
+  writeFileSync(
+    results,
+    JSON.stringify({
+      "checks.yml": [
+        {
+          databaseId: 123,
+          displayTitle: "Validate at " + sha,
+          headSha: head,
+          headBranch: "main",
+          event: "workflow_dispatch",
+          status: "completed",
+          conclusion: "success",
+          ...overrides(sha),
+        },
+      ],
+    }),
+  );
+  expect(() => execute()).toThrow(/Checks pending or failed/);
+  expect(git("tag")).toBe("");
+  expect(git("--git-dir=" + remote, "tag")).toBe("");
+});
+
 function forge(remote, sha) {
   const bin = path.join(cwd, ".git", "fake-bin");
   mkdirSync(bin);
@@ -427,10 +568,15 @@ process.exit(require('node:child_process').spawnSync(${JSON.stringify(realGit)},
     `#!/usr/bin/env node
 const a=process.argv.slice(2),fs=require('node:fs');
 if(a[0]!=='run'||a[1]!=='list'||a[a.indexOf('--repo')+1]!=='example/release'||(a.includes('--commit')&&a[a.indexOf('--commit')+1]!==${JSON.stringify(sha)}))process.exit(2);
-console.log(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(results)}))[a[a.indexOf('--workflow')+1]]));
+let runs=JSON.parse(fs.readFileSync(${JSON.stringify(results)}))[a[a.indexOf('--workflow')+1]];
+for (const [flag,field] of [['--commit','headSha'],['--event','event'],['--branch','headBranch']])
+  if(a.includes(flag)) runs=runs.filter(r=>r[field]===a[a.indexOf(flag)+1]);
+console.log(JSON.stringify(runs.slice(0,Number(a[a.indexOf('--limit')+1]))));
 `,
     { mode: 0o755 },
   );
+  const clock = path.join(bin, "clock.mjs");
+  writeFileSync(clock, "let now = 0;\nDate.now = () => (now += 120_001);\n");
   return {
     results,
     execute: (...args) =>
@@ -438,6 +584,8 @@ console.log(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(results)}
         execFileSync(
           process.execPath,
           [
+            "--import",
+            clock,
             helper,
             ...(args.length
               ? args
