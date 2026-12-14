@@ -69,15 +69,26 @@ Hold it back, and add your reason to the review list, when the diff shows:
 
 Run each merge from a checkout of its repository. When you know of none,
 clone one: `gh repo clone <repository> "$(mktemp -d)/<name>" -- --filter=blob:none`.
-Make one call per repository, naming its pull requests oldest first:
+
+One pull request in a repository merges at the `head` the sweep reported,
+the commit whose diff you read:
+
+```bash
+gw merge <number> --match-head-commit <head> --json
+```
+
+Several in a repository merge in one call, oldest first. `gw merge` reads
+each head and its CI again before it merges, and stops at the first that
+does not merge:
 
 ```bash
 gw merge <number> <number> --json
 ```
 
-`gw merge` reads each head and its CI again before it merges, and stops at the
-first that does not merge. Never loop over single merges, and never fall back
-to `gh pr merge` or `gh api` when it refuses: report what it said.
+Compare each merged head in its JSON with the sweep's `head`. A head that
+moved after you read the diff is reported, not trusted: name it. Never loop
+over single merges, and never fall back to `gh pr merge` or `gh api` when
+`gw merge` refuses: report what it said.
 
 ## 3. Report
 

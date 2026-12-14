@@ -5,11 +5,12 @@
 // writes: the skill merges, so every merge is a command the user's permission
 // rules see.
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-const { load } = createRequire(import.meta.url)("./toolfile.cjs");
+const { parse } = createRequire(import.meta.url)("./toolfile.cjs");
 
 export const BOTS = ["app/renovate", "app/dependabot"];
 
@@ -51,14 +52,16 @@ export class UpkeepError extends Error {}
 
 /** The owners to sweep, from `[upkeep] owners` in the user's own toolfile. */
 export function owners(home = os.homedir()) {
-  // The walk stops at home without reading it, then adds the user file, so
-  // this reads ~/.toolfile alone. A repository's .toolfile can be committed by
-  // anyone who lands a pull request there, and must not widen what is merged.
+  // ~/.toolfile alone. A repository's .toolfile can be committed by anyone
+  // who lands a pull request there, and must not widen what is merged.
+  const file = path.join(home, ".toolfile");
   let value;
   try {
-    value = load(home).upkeep?.owners;
+    value = parse(fs.readFileSync(file, "utf8"), file).upkeep?.owners;
   } catch (error) {
-    throw new UpkeepError(error.message);
+    if (error.code !== "ENOENT") {
+      throw new UpkeepError(error.message);
+    }
   }
   if (
     !Array.isArray(value) ||
@@ -66,7 +69,7 @@ export function owners(home = os.homedir()) {
     !value.every((owner) => typeof owner === "string" && owner !== "")
   ) {
     throw new UpkeepError(
-      `set [upkeep] owners in ${path.join(home, ".toolfile")} to the GitHub owners to sweep, such as owners = ["octo-org"]`,
+      `set [upkeep] owners in ${file} to the GitHub owners to sweep, such as owners = ["octo-org"]`,
     );
   }
   return value;
@@ -165,6 +168,10 @@ export function verdict(pr) {
   if (/🚦 \*\*Automerge\*\*: Disabled/u.test(pr.body ?? "")) {
     reasons.push("the repository's Renovate config leaves it to a person");
   }
+  if (pr.changedFiles !== undefined && files.length < pr.changedFiles) {
+    // GitHub lists at most 100 files; the rest cannot be checked.
+    reasons.push(`lists ${files.length} of ${pr.changedFiles} changed files`);
+  }
   const beyond = beyondManifests(files);
   if (beyond.length > 0) {
     const shown = beyond.slice(0, 3).join(", ");
@@ -208,7 +215,7 @@ function required(result, what) {
 }
 
 const PR_FIELDS =
-  "headRefOid,mergeStateStatus,isDraft,files,statusCheckRollup,body,title";
+  "headRefOid,mergeStateStatus,isDraft,files,changedFiles,statusCheckRollup,body,title";
 
 /** The sweep: every open bot pull request with a verdict, and open alerts. */
 export function sweep(names) {

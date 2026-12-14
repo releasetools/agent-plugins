@@ -2,16 +2,22 @@
 
 This is where the plugins live. Editing one is an ordinary pull request: change
 the files under `plugins/<name>/`, bump its version, and the merge is the
-release. Nothing is copied in from anywhere else.
+release. Nothing is copied in from anywhere else, except the readers below.
 
 Four kinds of file are generated and must not be hand-edited: the two
-catalogs, each plugin's `plugin.json`, and
-`plugins/release/bin/releasetools-config.cjs`, which `npm run sync`
-copies from the `@releasetools/config` version pinned in `package.json`. A
-plugin installs as a clone of its marketplace and never runs `npm install`, so
-that reader cannot be a dependency at runtime. Change it in
+catalogs, each plugin's `plugin.json`, and the readers the plugins carry.
+`npm run sync` copies each reader from the version pinned in `package.json`:
+
+- `plugins/release/bin/releasetools-config.cjs` from `@releasetools/config`;
+- `plugins/upkeep/bin/toolfile.cjs` from `@toolfile/toolfile`.
+
+A plugin installs as a clone of its marketplace and never runs `npm install`,
+so a reader cannot be a dependency at runtime. Change one where it is
+published, such as
 [releasetools/actions](https://github.com/releasetools/actions/tree/main/packages/config),
-publish, bump the pin here, and run the sync.
+publish, bump the pin here, and run the sync. A new pin changes every plugin
+that carries the reader, so each of them owes a version bump and a changelog
+entry.
 
 ## What is here
 

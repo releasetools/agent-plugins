@@ -102,6 +102,7 @@ describe("verdict", () => {
     [{ statusCheckRollup: [] }, "CI none"],
     [{ mergeStateStatus: "BLOCKED" }, "merge state BLOCKED"],
     [{ isDraft: true }, "draft"],
+    [{ changedFiles: 101 }, "lists 2 of 101 changed files"],
   ])("sends %o to review", (overrides, reason) => {
     const ruled = verdict(pull(overrides));
     expect(ruled.verdict).toBe("review");
