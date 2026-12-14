@@ -1,13 +1,37 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   NOT_RELEASABLE,
-  allowed,
   ciState,
-  main,
 } from "../plugins/autorelease/bin/autorelease.mjs";
+
+const helper = fileURLToPath(
+  new URL("../plugins/autorelease/bin/autorelease.mjs", import.meta.url),
+);
+
+// The helper runs as a child with its own HOME, so the toolfile it reads is
+// the test's and never the user's own ~/.toolfile.
+function run(cwd, { home = scratch(), bin = null } = {}) {
+  const result = spawnSync(process.execPath, [helper, "check"], {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      HOME: home,
+      PATH: bin
+        ? `${bin}${path.delimiter}${process.env.PATH}`
+        : process.env.PATH,
+    },
+  });
+  return {
+    code: result.status,
+    errors: result.stderr,
+    decision: result.stdout ? JSON.parse(result.stdout) : null,
+  };
+}
 
 let dirs = [];
 function scratch() {
@@ -23,20 +47,18 @@ afterEach(() => {
 
 const ok = { status: "completed", conclusion: "success" };
 
-describe("allowed", () => {
-  it("is true only for enabled = true", () => {
+describe("the toolfile setting", () => {
+  it("stops unless enabled = true", () => {
     const dir = scratch();
-    expect(allowed(dir)).toBe(false);
+    expect(run(dir).decision).toEqual({
+      releasable: false,
+      reasons: ["the toolfile does not set [autorelease] enabled = true"],
+    });
     writeFileSync(
       path.join(dir, ".toolfile"),
       "[autorelease]\nenabled = false\n",
     );
-    expect(allowed(dir)).toBe(false);
-    writeFileSync(
-      path.join(dir, ".toolfile"),
-      "[autorelease]\nenabled = true\n",
-    );
-    expect(allowed(dir)).toBe(true);
+    expect(run(dir).code).toBe(NOT_RELEASABLE);
   });
 
   it("refuses a value that is not a boolean", () => {
@@ -45,7 +67,9 @@ describe("allowed", () => {
       path.join(dir, ".toolfile"),
       '[autorelease]\nenabled = "yes"\n',
     );
-    expect(() => allowed(dir)).toThrow("must be true or false");
+    const { code, errors } = run(dir);
+    expect(code).toBe(1);
+    expect(errors).toContain("must be true or false");
   });
 });
 
@@ -64,9 +88,9 @@ describe("ciState", () => {
   });
 });
 
-describe("main", () => {
+describe("check", () => {
   let checkout;
-  let saved;
+  let bin;
 
   // A remote and a clone of it, released at v0.2.0, with a stand-in gh that
   // names the repository and reports the given check runs.
@@ -93,30 +117,16 @@ describe("main", () => {
       "[autorelease]\nenabled = true\n",
     );
 
-    const bin = scratch();
+    bin = scratch();
     const gh = path.join(bin, "gh");
     writeFileSync(
       gh,
       `#!${process.execPath}\nconst out = process.argv[2] === "repo" ? "octo/app" : JSON.stringify([{ check_runs: ${JSON.stringify(runs)} }]);\nprocess.stdout.write(out);\n`,
     );
     chmodSync(gh, 0o755);
-    saved = process.env.PATH;
-    process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
   }
-  afterEach(() => {
-    process.env.PATH = saved;
-  });
 
-  function decide() {
-    let printed = "";
-    let errors = "";
-    const code = main(["check"], {
-      stdout: { write: (text) => (printed += text) },
-      stderr: { write: (text) => (errors += text) },
-      cwd: checkout,
-    });
-    return { code, errors, decision: printed ? JSON.parse(printed) : null };
-  }
+  const decide = () => run(checkout, { bin });
 
   it("proposes the next version when a change calls for one", () => {
     repository(["chore: tidy", "fix: a bug", "feat: a thing"]);

@@ -6,10 +6,16 @@ release. Nothing is copied in from anywhere else, except the readers below.
 
 Four kinds of file are generated and must not be hand-edited: the two
 catalogs, each plugin's `plugin.json`, and the readers the plugins carry.
-`npm run sync` copies each reader from the version pinned in `package.json`:
+`npm run sync` copies each reader from the version pinned in `package.json`,
+or from the plugin that owns it:
 
 - `plugins/release/bin/releasetools-config.cjs` from `@releasetools/config`;
-- `plugins/upkeep/bin/toolfile.cjs` from `@toolfile/toolfile`.
+- `plugins/upkeep/bin/toolfile.cjs` and `plugins/autorelease/bin/toolfile.cjs`
+  from `@toolfile/toolfile`;
+- `plugins/autorelease/bin/releasetools-config.cjs` from `@releasetools/config`,
+  and `plugins/autorelease/bin/agent-notes.mjs` from the release plugin's own
+  `bin/agent-notes.mjs`, so autorelease reads tags and commit types the way
+  release does. A change to that file changes autorelease too.
 
 A plugin installs as a clone of its marketplace and never runs `npm install`,
 so a reader cannot be a dependency at runtime. Change one where it is
