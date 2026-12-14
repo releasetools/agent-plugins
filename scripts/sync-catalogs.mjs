@@ -36,16 +36,23 @@ import {
 import { REPOSITORY_ROOT, validatePlugin } from "./validate-plugin.mjs";
 
 /**
- * The reader the release plugin carries, and where it comes from.
+ * The readers the plugins carry, and the package each comes from.
  *
  * A plugin installs as a clone of its marketplace and never runs `npm
- * install`, so the file cannot be a dependency at runtime. It is generated
- * here from the version pinned in package.json, like the catalogs: a copy
- * that drifts means the plugin and the guards in releasetools/actions
- * disagree about which project a change belongs to, which lands a release
- * note in the wrong changelog.
+ * install`, so a reader cannot be a dependency at runtime. Each is generated
+ * here from the version pinned in package.json, like the catalogs. A copy of
+ * the config reader that drifts means the plugin and the guards in
+ * releasetools/actions disagree about which project a change belongs to,
+ * which lands a release note in the wrong changelog. A copy of the toolfile
+ * reader that drifts reads settings differently from every other tool.
  */
-const VENDORED = `${PLUGINS_DIR}/release/bin/releasetools-config.cjs`;
+const VENDORED = [
+  [
+    `${PLUGINS_DIR}/release/bin/releasetools-config.cjs`,
+    "@releasetools/config",
+  ],
+  [`${PLUGINS_DIR}/upkeep/bin/toolfile.cjs`, "@toolfile/toolfile"],
+];
 
 /**
  * Rewrites both catalogs from the plugins in `plugins/`.
@@ -54,7 +61,7 @@ const VENDORED = `${PLUGINS_DIR}/release/bin/releasetools-config.cjs`;
  *     npm run sync -- --check   say whether they are already right
  *
  * Four kinds of file are generated: the two catalogs, each plugin's
- * `plugin.json`, and the reader the release plugin carries. The first
+ * `plugin.json`, and the readers the plugins carry. The first
  * three are derived from that plugin's own manifests, in
  * the schema the reader expects, so no two agents can end up describing
  * different things - which is the failure no vendor's validator can see, since
@@ -147,22 +154,22 @@ export function syncCatalogs({ root = REPOSITORY_ROOT, check = false } = {}) {
  * file and why. Writing a portable manifest from a broken one would publish a
  * plugin the catalogs refuse to list.
  */
-/** Copies the published reader in, so the carried copy cannot drift. */
+/** Copies each published reader in, so no carried copy can drift. */
 function writeVendored(marketplace, changed, check) {
-  const at = path.join(marketplace, VENDORED);
-  if (!fs.existsSync(path.dirname(at))) {
-    return;
-  }
-  const published = createRequire(import.meta.url).resolve(
-    "@releasetools/config",
-  );
-  const wanted = fs.readFileSync(published, "utf8");
-  if (fs.existsSync(at) && fs.readFileSync(at, "utf8") === wanted) {
-    return;
-  }
-  changed.push(VENDORED);
-  if (!check) {
-    fs.writeFileSync(at, wanted);
+  for (const [relative, specifier] of VENDORED) {
+    const at = path.join(marketplace, relative);
+    if (!fs.existsSync(path.dirname(at))) {
+      continue;
+    }
+    const published = createRequire(import.meta.url).resolve(specifier);
+    const wanted = fs.readFileSync(published, "utf8");
+    if (fs.existsSync(at) && fs.readFileSync(at, "utf8") === wanted) {
+      continue;
+    }
+    changed.push(relative);
+    if (!check) {
+      fs.writeFileSync(at, wanted);
+    }
   }
 }
 
