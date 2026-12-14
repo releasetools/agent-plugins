@@ -1,0 +1,31 @@
+{
+  "name": "autorelease",
+  "version": "0.1.0",
+  "description": "Decide whether a repository can be released now, and ask before releasing it",
+  "author": {
+    "name": "ReleaseTools",
+    "url": "https://github.com/releasetools"
+  },
+  "homepage": "https://github.com/releasetools/agent-plugins/tree/main/plugins/autorelease#readme",
+  "repository": "https://github.com/releasetools/agent-plugins",
+  "license": "Apache-2.0",
+  "keywords": ["release", "semver", "toolfile", "git", "github"],
+  "interface": {
+    "displayName": "autorelease",
+    "shortDescription": "Propose a release when one is due, and ask first",
+    "longDescription": "Stop at once unless the repository's toolfile sets [autorelease] enabled = true. Otherwise check that the default branch holds changes since the last release that call for one, work out the version their types imply, and confirm CI passed. Ask the user, showing what the release holds and what was checked, and on a yes hand the version to the release plugin.",
+    "developerName": "ReleaseTools",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Stop before any check unless the toolfile allows automatic releases",
+      "Find the changes since the last release and the version their types imply",
+      "Confirm CI passed on the commit to release",
+      "Ask before releasing, then hand the version to the release plugin"
+    ],
+    "websiteURL": "https://github.com/releasetools/agent-plugins/tree/main/plugins/autorelease#readme",
+    "defaultPrompt": [
+      "Is this repository ready to release?",
+      "Propose a release for what has landed."
+    ]
+  }
+}

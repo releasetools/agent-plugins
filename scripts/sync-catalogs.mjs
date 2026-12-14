@@ -36,7 +36,7 @@ import {
 import { REPOSITORY_ROOT, validatePlugin } from "./validate-plugin.mjs";
 
 /**
- * The readers the plugins carry, and the package each comes from.
+ * The readers the plugins carry, and the package or plugin each comes from.
  *
  * A plugin installs as a clone of its marketplace and never runs `npm
  * install`, so a reader cannot be a dependency at runtime. Each is generated
@@ -52,6 +52,17 @@ const VENDORED = [
     "@releasetools/config",
   ],
   [`${PLUGINS_DIR}/upkeep/bin/toolfile.cjs`, "@toolfile/toolfile"],
+  [`${PLUGINS_DIR}/autorelease/bin/toolfile.cjs`, "@toolfile/toolfile"],
+  [
+    `${PLUGINS_DIR}/autorelease/bin/releasetools-config.cjs`,
+    "@releasetools/config",
+  ],
+  // The release plugin's own reader of tags and commits, so autorelease
+  // proposes the version the release plugin would accept.
+  [
+    `${PLUGINS_DIR}/autorelease/bin/agent-notes.mjs`,
+    `${PLUGINS_DIR}/release/bin/agent-notes.mjs`,
+  ],
 ];
 
 /**
@@ -161,7 +172,9 @@ function writeVendored(marketplace, changed, check) {
     if (!fs.existsSync(path.dirname(at))) {
       continue;
     }
-    const published = createRequire(import.meta.url).resolve(specifier);
+    const published = specifier.startsWith(`${PLUGINS_DIR}/`)
+      ? path.join(marketplace, specifier)
+      : createRequire(import.meta.url).resolve(specifier);
     const wanted = fs.readFileSync(published, "utf8");
     if (fs.existsSync(at) && fs.readFileSync(at, "utf8") === wanted) {
       continue;
