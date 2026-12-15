@@ -38,6 +38,7 @@ Use `/release:<skill>` in Claude Code and `$release:<skill>` in Codex.
 | `prepare`   | `<version> [--path <dir>] [--at <rev>]`                         | Collate a release's changelog entry                              |
 | `tag`       | `impact`, `plan`, `publish`, or `missing` with exact commit IDs | Plan and publish confirmed release tags or audit a history range |
 | `release`   | `<version> [--path <dir>]`                                      | Run a release through publication                                |
+| `propose`   |                                                                 | Ask before releasing what is due, where `[release] auto = true`  |
 | `init-repo` | `[tag \| dispatch \| both]`                                     | Configure the publish workflow through a pull request            |
 | `preflight` | `[user \| project]`                                             | Configure the selected client’s publishing permissions           |
 | `help`      |                                                                 | List the skills and their requirements                           |

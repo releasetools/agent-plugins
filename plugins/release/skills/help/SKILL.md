@@ -23,6 +23,10 @@ each entry the way their client invokes it: `/release:release` in Claude Code,
   runs only when called by name
 - `/release:write [--pr <number>]` - write this change's release note into
   the pull request's description and each affected project's changelog
+- `/release:propose` - decide whether this checkout can be released now:
+  it stops unless the repository's toolfile sets `[release] auto = true`,
+  then checks the changes since the last tag, the version they imply and CI,
+  asks, and on a yes runs `/release:release` with that version
 - `/release:prepare <version> [--path <dir>]` - collate a release's entry
   from the notes its changes declare, ruling on changes without a note,
   into `CHANGELOG.md` and the worktree's `RELEASE_EDITMSG` scratch file

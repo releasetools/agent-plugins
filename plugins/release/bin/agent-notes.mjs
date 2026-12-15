@@ -173,7 +173,7 @@ export function declaredType(subject, body) {
 }
 
 /** An error with a message meant for the user rather than a stack trace. */
-class HelperError extends Error {
+export class HelperError extends Error {
   constructor(message, code = EXIT_ERROR) {
     super(message);
     this.code = code;

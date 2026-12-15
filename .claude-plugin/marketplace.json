@@ -31,7 +31,7 @@
       "name": "release",
       "source": "./plugins/release",
       "description": "Write release notes, prepare changelogs, and cut releases through publication",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "author": {
         "name": "ReleaseTools",
         "url": "https://github.com/releasetools"
@@ -66,26 +66,6 @@
         "renovate",
         "dependabot",
         "security",
-        "github"
-      ]
-    },
-    {
-      "name": "autorelease",
-      "source": "./plugins/autorelease",
-      "description": "Decide whether a repository can be released now, and ask before releasing it",
-      "version": "0.1.0",
-      "author": {
-        "name": "ReleaseTools",
-        "url": "https://github.com/releasetools"
-      },
-      "homepage": "https://github.com/releasetools/agent-plugins/tree/main/plugins/autorelease#readme",
-      "repository": "https://github.com/releasetools/agent-plugins",
-      "license": "Apache-2.0",
-      "keywords": [
-        "release",
-        "semver",
-        "toolfile",
-        "git",
         "github"
       ]
     }

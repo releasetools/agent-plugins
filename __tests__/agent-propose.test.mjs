@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import {
   NOT_RELEASABLE,
   ciState,
-} from "../plugins/autorelease/bin/autorelease.mjs";
+} from "../plugins/release/bin/agent-propose.mjs";
 
 const helper = fileURLToPath(
-  new URL("../plugins/autorelease/bin/autorelease.mjs", import.meta.url),
+  new URL("../plugins/release/bin/agent-propose.mjs", import.meta.url),
 );
 
 // The helper runs as a child with its own HOME, so the toolfile it reads is
@@ -35,7 +35,7 @@ function run(cwd, { home = scratch(), bin = null } = {}) {
 
 let dirs = [];
 function scratch() {
-  const dir = mkdtempSync(path.join(tmpdir(), "autorelease-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "propose-"));
   dirs.push(dir);
   return dir;
 }
@@ -48,25 +48,19 @@ afterEach(() => {
 const ok = { status: "completed", conclusion: "success" };
 
 describe("the toolfile setting", () => {
-  it("stops unless enabled = true", () => {
+  it("stops unless auto = true", () => {
     const dir = scratch();
     expect(run(dir).decision).toEqual({
       releasable: false,
-      reasons: ["the toolfile does not set [autorelease] enabled = true"],
+      reasons: ["the toolfile does not set [release] auto = true"],
     });
-    writeFileSync(
-      path.join(dir, ".toolfile"),
-      "[autorelease]\nenabled = false\n",
-    );
+    writeFileSync(path.join(dir, ".toolfile"), "[release]\nauto = false\n");
     expect(run(dir).code).toBe(NOT_RELEASABLE);
   });
 
   it("refuses a value that is not a boolean", () => {
     const dir = scratch();
-    writeFileSync(
-      path.join(dir, ".toolfile"),
-      '[autorelease]\nenabled = "yes"\n',
-    );
+    writeFileSync(path.join(dir, ".toolfile"), '[release]\nauto = "yes"\n');
     const { code, errors } = run(dir);
     expect(code).toBe(1);
     expect(errors).toContain("must be true or false");
@@ -112,10 +106,7 @@ describe("check", () => {
     }
     git(checkout, "push", "-q", "--tags", "origin", "main");
     git(checkout, "remote", "set-head", "origin", "main");
-    writeFileSync(
-      path.join(checkout, ".toolfile"),
-      "[autorelease]\nenabled = true\n",
-    );
+    writeFileSync(path.join(checkout, ".toolfile"), "[release]\nauto = true\n");
 
     bin = scratch();
     const gh = path.join(bin, "gh");
@@ -155,7 +146,7 @@ describe("check", () => {
     expect(code).toBe(NOT_RELEASABLE);
     expect(decision).toEqual({
       releasable: false,
-      reasons: ["the toolfile does not set [autorelease] enabled = true"],
+      reasons: ["the toolfile does not set [release] auto = true"],
     });
   });
 

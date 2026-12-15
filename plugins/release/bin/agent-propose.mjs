@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Decides whether a checkout can be released without a person choosing to:
-// first whether its toolfile allows it, then whether the release branch holds
-// changes that call for a release, at the version they imply, with CI green.
-// It changes nothing. The skill asks the user, and a yes goes to the release
-// plugin.
+// first whether its toolfile sets [release] auto = true, then whether the
+// release branch holds changes that call for a release, at the version they
+// imply, with CI green. It changes nothing. The propose skill asks the user,
+// and a yes goes to the release skill.
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import {
+  HelperError,
   commitsInRange,
   increment,
   previousRelease,
@@ -18,12 +19,11 @@ const { load } = createRequire(import.meta.url)("./toolfile.cjs");
 
 export const NOT_RELEASABLE = 3;
 
-export class AutoreleaseError extends Error {}
+export class ProposeError extends Error {}
 
 // agent-notes refuses with a HelperError it does not export.
 const refusal = (error) =>
-  error instanceof AutoreleaseError ||
-  error?.constructor?.name === "HelperError";
+  error instanceof ProposeError || error?.constructor?.name === "HelperError";
 
 function run(command, args, cwd) {
   const result = spawnSync(command, args, {
@@ -33,12 +33,10 @@ function run(command, args, cwd) {
     maxBuffer: 64 * 1024 * 1024,
   });
   if (result.error) {
-    throw new AutoreleaseError(
-      `${command} could not run: ${result.error.message}`,
-    );
+    throw new ProposeError(`${command} could not run: ${result.error.message}`);
   }
   if (result.status !== 0) {
-    throw new AutoreleaseError(
+    throw new ProposeError(
       `${command} ${args.join(" ")}: ${result.stderr.trim().split("\n", 1)[0]}`,
     );
   }
@@ -46,19 +44,19 @@ function run(command, args, cwd) {
 }
 
 /**
- * Whether `[autorelease] enabled` is true for this directory. Unset means no.
+ * Whether `[release] auto` is true for this directory. Unset means no.
  * Anything but a boolean is refused, so a typo cannot read as a choice.
  */
 export function allowed(dir) {
   let value;
   try {
-    value = load(dir).autorelease?.enabled;
+    value = load(dir).release?.auto;
   } catch (error) {
-    throw new AutoreleaseError(error.message);
+    throw new ProposeError(error.message);
   }
   if (value !== undefined && typeof value !== "boolean") {
-    throw new AutoreleaseError(
-      `[autorelease] enabled must be true or false, not ${JSON.stringify(value)}`,
+    throw new ProposeError(
+      `[release] auto must be true or false, not ${JSON.stringify(value)}`,
     );
   }
   return value === true;
@@ -85,7 +83,7 @@ export function check(dir) {
   if (!allowed(dir)) {
     return {
       releasable: false,
-      reasons: ["the toolfile does not set [autorelease] enabled = true"],
+      reasons: ["the toolfile does not set [release] auto = true"],
     };
   }
 
@@ -187,7 +185,7 @@ export function main(
   } = {},
 ) {
   if (argv[0] !== "check" || argv.length > 2) {
-    stderr.write("usage: autorelease.mjs check [<dir>]\n");
+    stderr.write("usage: agent-propose.mjs check [<dir>]\n");
     return 2;
   }
   try {
@@ -196,7 +194,7 @@ export function main(
     return decision.releasable ? 0 : NOT_RELEASABLE;
   } catch (error) {
     if (refusal(error)) {
-      stderr.write(`autorelease: ${error.message}\n`);
+      stderr.write(`agent-propose: ${error.message}\n`);
       return 1;
     }
     throw error;

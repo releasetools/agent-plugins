@@ -12,7 +12,6 @@
 # to say the same thing.
 projects:
   - path:
-      - plugins/autorelease
       - plugins/mutex
       - plugins/release
       - plugins/upkeep
