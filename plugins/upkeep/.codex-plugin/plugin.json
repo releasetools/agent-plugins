@@ -1,0 +1,32 @@
+{
+  "name": "upkeep",
+  "version": "0.1.0",
+  "description": "Merge safe Renovate and Dependabot updates across your GitHub owners, and list what waits for a person",
+  "author": {
+    "name": "ReleaseTools",
+    "url": "https://github.com/releasetools"
+  },
+  "homepage": "https://github.com/releasetools/agent-plugins/tree/main/plugins/upkeep#readme",
+  "repository": "https://github.com/releasetools/agent-plugins",
+  "license": "Apache-2.0",
+  "keywords": ["dependencies", "renovate", "dependabot", "security", "github"],
+  "interface": {
+    "displayName": "upkeep",
+    "shortDescription": "Merge safe dependency updates across your repositories",
+    "longDescription": "Find every open Renovate and Dependabot pull request across the GitHub owners named in ~/.toolfile. Merge the minor and patch updates that touch only manifests, lockfiles and workflows, passed CI and read clean, and list the rest with the reason each waits for a person, along with open Dependabot alerts.",
+    "developerName": "ReleaseTools",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Find open Renovate and Dependabot pull requests across GitHub owners",
+      "Rule on which updates can merge without a person, and say why the rest cannot",
+      "Read each diff for packages, sources or scripts a version bump does not explain",
+      "List open Dependabot alerts with the pull request that fixes each, or none"
+    ],
+    "websiteURL": "https://github.com/releasetools/agent-plugins/tree/main/plugins/upkeep#readme",
+    "defaultPrompt": [
+      "Sweep my dependency updates.",
+      "Merge the safe Renovate pull requests.",
+      "Which Dependabot alerts have no fix open?"
+    ]
+  }
+}

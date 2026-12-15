@@ -14,6 +14,7 @@ projects:
   - path:
       - plugins/mutex
       - plugins/release
+      - plugins/upkeep
     manifest:
       - .claude-plugin/plugin.json
       - .codex-plugin/plugin.json
