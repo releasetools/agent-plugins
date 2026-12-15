@@ -133,8 +133,8 @@ Projects declare tag templates in `.releasetools.yaml`. The full `release`
 procedure supports the root template `v{version}` for every policy. Full
 release dispatch requires a single declared project because the workflow
 inputs identify only the version and commit. The
-`tag` skill also publishes project-prefixed tags for confirmed after-merge
-commits. When a GitHub workflow publishes on tag push, one atomic push
+`tag` skill also publishes project-prefixed tags for confirmed commits under
+`release_tag_by = "user"`. When a GitHub workflow publishes on tag push, one atomic push
 can create at most three new tags. Existing remote tags do not count.
 [GitHub Actions push events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push)
 
@@ -301,14 +301,17 @@ Apache-2.0. See [LICENSE](./LICENSE).
 ## Release tagging
 
 Before merge, `/release:tag impact --base TARGET_SHA --commit REVIEW_SHA`
-reads the prospective merge tree. For `after-merge`, it compares the declared
+reads the prospective merge tree. `release_tag_by`, in the `[releasetools]`
+table of the root `.toolfile` there, says who creates the tag: `user`,
+`github`, `ci`, or nobody in particular when unset. A `.releasetools.yaml`
+declaring `release.tagging` is refused. For `user`, it compares the declared
 versions with the target commit. A caller can ship a change with unchanged
 versions without publisher permission. The check requires Git 2.38 or newer
 and leaves the checkout and refs untouched.
 
 | Case                                                           | Required result                                                                         |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| An `after-merge` review changes several plugin versions        | One tag per changed project, all at that merge SHA                                      |
+| A `user` review changes several plugin versions                | One tag per changed project, all at that merge SHA                                      |
 | Two merged reviews change different plugins                    | Each group uses its own merge SHA                                                       |
 | A version is unchanged                                         | No tag candidate                                                                        |
 | A generated manifest is absent but both client manifests agree | Use the present manifests and identify them in the evidence                             |
@@ -319,11 +322,11 @@ and leaves the checkout and refs untouched.
 | The remote changes during publication                          | Atomic push rejects conflicting refs; report the readback                               |
 | Signing, checks, or a pre-push hook fails                      | No successful publication claim; keep the confirmed merge result                        |
 | A workflow owns the tag                                        | No direct tag creation or automatic dispatch by the merge tool                          |
-| `after-merge` history contains several untagged versions       | Return every provable release commit, not only the latest version                       |
+| `user` history contains several untagged versions              | Return every provable release commit, not only the latest version                       |
 | History or the remote is unavailable                           | Refuse; do not report that nothing is missing                                           |
-| A version bump merges under `manual`                           | Wait for an explicit release request                                                    |
+| A version bump merges with `release_tag_by` unset              | Wait for an explicit release request                                                    |
 | A tag starts a publication workflow                            | Report publication pending until the workflow succeeds                                  |
 | A batch merges only some reviews                               | Tag only the confirmed merges                                                           |
 | A merge is queued, pending, or held                            | Create no release tag for that review                                                   |
-| An audit finds older untagged manual versions                  | Report unreleased candidates without publishing them                                    |
-| A template or policy is unsupported or ambiguous               | Refuse before writing tags                                                              |
+| An audit finds older untagged versions with the key unset      | Report unreleased candidates without publishing them                                    |
+| A template or `release_tag_by` is unsupported or ambiguous     | Refuse before writing tags                                                              |

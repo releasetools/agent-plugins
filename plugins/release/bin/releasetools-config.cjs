@@ -282,19 +282,54 @@ function releaseFrom(value, where) {
     declared.trigger = trigger;
   }
   if ('tagging' in value) {
-    const policy = value.tagging;
-    if (!['after-merge', 'manual', 'workflow'].includes(policy)) {
-      throw new ConfigError(`${where} tagging must be after-merge, manual, or workflow`);
-    }
-    if (policy === 'after-merge' && trigger?.includes('dispatch')) {
-      throw new ConfigError(`${where} tagging after-merge requires the tag trigger alone`);
-    }
-    if (policy === 'workflow' && !declared.publish) {
-      throw new ConfigError(`${where} tagging workflow requires a publish workflow`);
-    }
-    declared.tagging = policy;
+    // Refused rather than left alone: ignored, `tagging: workflow` would read as no requirement and allow direct tags.
+    throw new ConfigError(
+      `${where} tagging is no longer read. Set release_tag_by in the [releasetools] table of the repository's .toolfile: ` +
+        'user for manual or after-merge, github or ci for workflow',
+    );
   }
   return declared;
+}
+
+/** Who may create a release tag, as `release_tag_by` names it. */
+const RELEASE_TAG_BY = ['user', 'github', 'ci'];
+
+/**
+ * `release_tag_by` from the `[releasetools]` table of the repository's root
+ * .toolfile, or null where it is unset, checked against the release settings
+ * `settingsFrom` returned.
+ *
+ * `toolfile` is that file as a toolfile reader parses it, or null where the
+ * repository has none. This package reads no files: the caller parses the file
+ * at the commit it pins, and not the merged settings of the directories above
+ * it, so a user's own toolfile cannot authorize tagging.
+ */
+function releaseTagBy(toolfile, release = {}, where = '.toolfile') {
+  const table = toolfile?.releasetools;
+  if (table === undefined || table === null) {
+    return null;
+  }
+  if (typeof table !== 'object' || Array.isArray(table)) {
+    throw new ConfigError(`${where} releasetools must be a table`);
+  }
+  const value = table.release_tag_by;
+  if (value === undefined) {
+    return null;
+  }
+  if (!RELEASE_TAG_BY.includes(value)) {
+    throw new ConfigError(
+      `${where} [releasetools] release_tag_by must be user, github or ci, got ${JSON.stringify(value)}`,
+    );
+  }
+  if (value === 'user' && release.trigger?.includes('dispatch')) {
+    throw new ConfigError(`${where} [releasetools] release_tag_by = "user" requires release.trigger: tag alone`);
+  }
+  if (value !== 'user' && !release.publish) {
+    throw new ConfigError(
+      `${where} [releasetools] release_tag_by = "${value}" requires release.publish to name the workflow that creates the tag`,
+    );
+  }
+  return value;
 }
 
 /** What can start a release's publish workflow. */
@@ -691,6 +726,7 @@ module.exports = {
   parseYaml,
   settingsFrom,
   projectsFrom,
+  releaseTagBy,
   projectTagPrefix,
   projectTagPrefixes,
   sourceCommitIn,

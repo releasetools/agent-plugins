@@ -83,7 +83,8 @@ every rule, and stop.
 Write the file and every missing line in your reply, allow and deny apart,
 then ask: add them, or stop. Say that the allow lines let any session that
 file covers sign a `v` tag and publish it with `gw push --tag` to the default
-remote without asking, and run the installed helper's after-merge publisher.
+remote without asking, and run the installed helper's publisher for
+repositories that set `release_tag_by = "user"`.
 A tag push starts whatever the repository publishes on that tag.
 
 ## 4. Write

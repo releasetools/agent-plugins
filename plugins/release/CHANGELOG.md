@@ -5,6 +5,14 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.13.0 - 2026-12-15
+
+### Changed
+
+The release plugin reads who creates a release tag from `release_tag_by` in the `[releasetools]` table of the repository's root `.toolfile`, at the commit it pins: `user`, `github` or `ci`. Under `user`, `/release:tag` publishes the exact signed tags once a version bump merges, as `after-merge` did. Under `github` or `ci`, no local tool creates the tag. Unset, a version bump waits for an explicit `/release:release`. The helper's `policy` field carries that value, or null when unset, and its `owner` field is gone. A `.toolfile` outside the repository does not set it.
+
+BREAKING CHANGE: a `.releasetools.yaml` declaring `release.tagging` is refused. Move it to `.toolfile`: `manual` and `after-merge` become `release_tag_by = "user"`, `workflow` becomes `"github"` or `"ci"`. Audits over history from before the move refuse too, since those commits still declare `release.tagging`.
+
 ## 0.12.0 - 2026-12-15
 
 ### Added
