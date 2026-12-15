@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.13.1 - 2026-12-15
+
+### Changed
+
+In Claude Code, `release` declares technical-writer 0.7.1 or newer from the `mihaibojin` marketplace as a dependency, since `write` and `prepare` word every note with its `write-technical-prose` skill. Installing `release` installs technical-writer. Without the `mihaibojin` marketplace added, `release` installs and does not load, and `claude plugin list` names the missing dependency. The release-tools marketplace allows dependencies on `mihaibojin`.
+
 ## 0.13.0 - 2026-12-15
 
 ### Changed

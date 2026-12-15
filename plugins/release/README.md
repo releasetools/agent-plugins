@@ -7,9 +7,14 @@ through publication. The projects and release settings come from
 ## Installing
 
 ```console
+claude plugin marketplace add MihaiBojin/agent-plugins --scope project
 claude plugin marketplace add releasetools/agent-plugins --scope project
 claude plugin install release@release-tools --scope project
 ```
+
+In Claude Code, `release` declares technical-writer 0.7.1 or newer as a
+dependency and installs it from the `mihaibojin` marketplace. Without that
+marketplace, `release` installs and does not load.
 
 ```console
 codex plugin marketplace add releasetools/agent-plugins
@@ -84,8 +89,9 @@ The note skills need Node.js 24 or newer and `git`. `gh` is needed when
 The config reader ships with the plugin; it needs no `npm install`.
 `write` and `prepare` word the entries they draft with the
 `write-technical-prose` skill of
-[technical-writer](https://github.com/MihaiBojin/agent-plugins/tree/main/plugins/technical-writer),
-which installs as `technical-writer@mihaibojin`.
+[technical-writer](https://github.com/MihaiBojin/agent-plugins/tree/main/plugins/technical-writer)
+0.7.1 or newer, which installs as `technical-writer@mihaibojin`. Claude Code
+installs it with `release`; in Codex, install it yourself.
 
 `release` also needs [releasetools/cli](https://github.com/releasetools/cli)
 v0.4.0 or newer for the checks and bump
