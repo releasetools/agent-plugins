@@ -9,9 +9,10 @@ checkout run `node <absolute-helper> <command> <arguments>`.
 
 Use `impact --base TARGET_SHA --commit REVIEW_SHA` before merge, with both
 full commits available locally. It reads the policy of the prospective merge
-tree. For `after-merge`, `changesVersion` tells whether that tree adds a
-project version or increases one relative to the target. For manual and workflow
-ownership it is null. A conflict or invalid input exits nonzero. Only a review
+tree, `release_tag_by` from its root `.toolfile` included, and returns it as
+`policy`. For `user`, `changesVersion` tells whether that tree adds a
+project version or increases one relative to the target. For `github`, `ci`
+and an unset key it is null. A conflict or invalid input exits nonzero. Only a review
 landing on the declared release branch can require publication.
 
 Use `plan` to inspect confirmed release commits. Use `publish` only for

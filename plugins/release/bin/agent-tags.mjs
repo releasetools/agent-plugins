@@ -6,6 +6,7 @@ import path from "node:path";
 import { readFileSync, realpathSync } from "node:fs";
 import { changelogVersions, versionIn } from "./agent-notes.mjs";
 import config from "./releasetools-config.cjs";
+import toolfile from "./toolfile.cjs";
 
 function git(...args) {
   return execFileSync("git", args, {
@@ -33,13 +34,26 @@ function declaration(commit) {
   const text = fileAt(commit, config.CONFIG_FILE);
   if (text === null && fileAt(commit, config.MISSPELLED) !== null)
     throw Error("Rename " + config.MISSPELLED + " to " + config.CONFIG_FILE);
-  return text === null ? null : config.settingsFrom(text, config.CONFIG_FILE);
+  const declared =
+    text === null ? null : config.settingsFrom(text, config.CONFIG_FILE);
+  // The repository's own file at this commit: a toolfile above the checkout or in the home directory cannot authorize tags.
+  const settings = fileAt(commit, toolfile.FILE);
+  const releaseTagBy = config.releaseTagBy(
+    settings === null ? null : toolfile.parse(settings, toolfile.FILE),
+    declared?.release,
+  );
+  if (releaseTagBy !== null && declared === null)
+    throw Error("release_tag_by needs " + config.CONFIG_FILE);
+  return declared && { ...declared, releaseTagBy };
+}
+function byWorkflow(policy) {
+  return policy === "github" || policy === "ci";
 }
 function policyOf(declared) {
-  const policy = declared?.release?.tagging ?? "manual";
-  if (policy === "after-merge") {
+  const policy = declared?.releaseTagBy ?? null;
+  if (policy === "user") {
     if (!declared.projects.length)
-      throw Error("after-merge needs declared projects");
+      throw Error("release_tag_by user needs declared projects");
     for (const group of declared.projects)
       for (const project of group.path)
         config.projectTagPrefix(declared.projects, project);
@@ -48,11 +62,6 @@ function policyOf(declared) {
     configured: declared !== null,
     branch: declared?.release.branch ?? null,
     policy,
-    owner: {
-      manual: "user",
-      workflow: "workflow",
-      "after-merge": "release:tag",
-    }[policy],
   };
 }
 function lines(text) {
@@ -274,13 +283,7 @@ function workflowTarget(oid, candidate, tip) {
     git("rev-parse", origin + "^{commit}").trim() === candidate.commit
   );
 }
-function inspect(
-  url,
-  candidate,
-  policy = "after-merge",
-  tip = null,
-  expectedOid,
-) {
+function inspect(url, candidate, policy = "user", tip = null, expectedOid) {
   const ref = "refs/tags/" + candidate.tag;
   git("check-ref-format", ref);
   const local = git("for-each-ref", "--format=%(refname)%09%(objectname)", ref)
@@ -303,7 +306,7 @@ function inspect(
     );
   const objects = new Set([local, remoteOid].filter(Boolean));
   const valid = [...objects].every((oid) =>
-    policy === "workflow"
+    byWorkflow(policy)
       ? workflowTarget(oid, candidate, tip)
       : verifyTag(oid, candidate.tag, candidate.commit),
   );
@@ -527,7 +530,7 @@ async function main([command, ...args]) {
     return {
       ...policy,
       changesVersion:
-        policy.policy === "after-merge"
+        policy.policy === "user"
           ? transitions(tree, declared, base).length > 0
           : null,
     };
@@ -575,12 +578,13 @@ async function main([command, ...args]) {
   }
   if (commits.some((sha) => !history.includes(sha)))
     throw Error("Commit outside first-parent release history");
-  if (!range && metadata.policy !== "after-merge")
+  if (!range && metadata.policy !== "user")
     return command === "publish"
       ? {
           ...metadata,
           tags: [],
-          error: "Only after-merge policy permits publication by this helper",
+          error:
+            'Only release_tag_by = "user" permits publication by this helper',
         }
       : { ...metadata, tags: [] };
   let tags = [];
@@ -604,9 +608,9 @@ async function main([command, ...args]) {
       seen.add(candidate.tag);
       const row = { ...inspect(url, candidate, policy, tip), policy };
       if (range && row.state !== "published") {
-        if (policy === "manual") row.assessment = "unreleased-candidate";
+        if (policy === null) row.assessment = "unreleased-candidate";
         if (
-          policy === "workflow" &&
+          byWorkflow(policy) &&
           ["missing", "local-only"].includes(row.state)
         ) {
           Object.assign(

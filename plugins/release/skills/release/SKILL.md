@@ -56,13 +56,17 @@ release:
 | `trigger`  | what starts `publish`: `tag`, `dispatch`, or a list of both | `tag`                              |
 | `registry` | a URL that must 404 before releasing                        | none                               |
 
-Read `release.tagging` before preparing the release. Its default is
-`manual`. For `after-merge`, use the bundled `tag` skill on the confirmed
-merge instead of step 5. For `workflow`, observe the named workflow or use
-the dispatch procedure only when the user requested dispatch. Never create
-a tag directly under workflow ownership.
+Who creates the tag comes from `release_tag_by` in the `[releasetools]`
+table of the repository's root `.toolfile`, which the tag helper reads at the
+pinned commit: `user`, `github` or `ci`, or none when unset. A
+`.releasetools.yaml` that still declares `release.tagging` is refused; say
+which key replaces it and stop. Under `user`, use the bundled `tag` skill on
+the confirmed merge instead of step 5. Under `github` or `ci`, observe the
+named workflow or use the dispatch procedure only when the user requested
+dispatch. Never create a tag directly under either. Unset, step 5 publishes
+with the declared trigger.
 
-For every tagging policy, resolve the selected project's declared
+For every release_tag_by value, resolve the selected project's declared
 tag template first. The `rt release::prechecks` and dispatch commands below
 support the root `v{version}` form. Stop before preparation if the selected
 namespace needs a different tag, or a multi-project declaration leaves it
@@ -83,7 +87,8 @@ distribution as the registry knows it, which is not always the repository's
 name or the package a reader imports.
 
 The full release procedure supports `v{version}`. The separate `tag` skill
-publishes declared project-prefixed tags for confirmed after-merge releases.
+publishes declared project-prefixed tags for confirmed releases under
+`release_tag_by = "user"`.
 
 A repository declaring several projects releases one of them at a time. Take
 the one the user named, as `--path <dir>` or in words, and ask when they named
@@ -137,12 +142,12 @@ RELEASE_BASE=$(git rev-parse --verify "FETCH_HEAD^{commit}")
 node "<tag-helper>" check-project "<path>" --commit "$RELEASE_BASE" [--dispatch]
 ```
 
-Use the returned policy to select the publication owner. Under `workflow`, only
-observe or explicitly dispatch its workflow. Under `after-merge`, use the tag
-helper on the confirmed merge. A later choice to dispatch requires another
+Use the returned policy to select the publication owner. Under `github` or
+`ci`, only observe or explicitly dispatch its workflow. Under `user`, use the
+tag helper on the confirmed merge. A later choice to dispatch requires another
 project check with `--dispatch`.
 
-For manual tagging with the `tag` trigger, check the installed tools before
+With `release_tag_by` unset and the `tag` trigger, check the installed tools before
 preparation:
 
 ```bash
@@ -329,10 +334,10 @@ node "<tag-helper>" check-project "<path>" --commit "$RELEASE_SHA" [--dispatch]
 
 Stop if the branch, selected project, publication owner or trigger differs
 from the verified release plan. Use the landed workflow names and require
-their configured checks on this SHA before publication. Under `workflow`,
-observe the workflow or dispatch it when explicitly requested. Under
-`after-merge`, pass the confirmed SHA and target repository to the tag helper.
-Only the `manual` owner can use the direct tag command below.
+their configured checks on this SHA before publication. Under `github` or
+`ci`, observe the workflow or dispatch it when explicitly requested. Under
+`user`, pass the confirmed SHA and target repository to the tag helper.
+Only an unset `release_tag_by` can use the direct tag command below.
 
 ### Under `tag`: push the tag
 

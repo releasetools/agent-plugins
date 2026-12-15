@@ -21,6 +21,12 @@ function commit() {
   git("commit", "--allow-empty", "-qm", "revision");
   return git("rev-parse", "HEAD");
 }
+function tagBy(value) {
+  const file = path.join(cwd, ".toolfile");
+  if (value === null) rmSync(file, { force: true });
+  else
+    writeFileSync(file, '[releasetools]\nrelease_tag_by = "' + value + '"\n');
+}
 function policy(sha) {
   return call("policy", "--commit", sha);
 }
@@ -40,23 +46,49 @@ beforeEach(() => {
   git("config", "commit.gpgSign", "false");
 });
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
-test("policy reads a reviewed commit and permits unconfigured and legacy manual repositories", () => {
+test("policy reads a reviewed commit and leaves an unset release_tag_by without an owner", () => {
   const absent = commit();
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
     "projects:\n  - path: [one, two]\n    manifest: package.json\n",
   );
   const manual = commit();
-  expect(policy(absent)).toMatchObject({
-    configured: false,
-    policy: "manual",
-    owner: "user",
-  });
-  expect(policy(manual)).toMatchObject({
-    configured: true,
-    policy: "manual",
-    owner: "user",
-  });
+  expect(policy(absent)).toMatchObject({ configured: false, policy: null });
+  expect(policy(manual)).toMatchObject({ configured: true, policy: null });
+});
+test("release_tag_by comes from the commit's root toolfile, and release.tagging is refused", () => {
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
+  );
+  tagBy("github");
+  expect(policy(commit())).toMatchObject({ policy: "github" });
+  tagBy("ci");
+  expect(policy(commit())).toMatchObject({ policy: "ci" });
+  tagBy(null);
+  mkdirSync(path.join(cwd, "nested"));
+  writeFileSync(
+    path.join(cwd, "nested", ".toolfile"),
+    '[releasetools]\nrelease_tag_by = "user"\n',
+  );
+  expect(policy(commit())).toMatchObject({ policy: null });
+  tagBy("manual");
+  expect(() => policy(commit())).toThrow(/user, github or ci/);
+  tagBy("user");
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  trigger: dispatch\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
+  );
+  expect(() => policy(commit())).toThrow(/tag alone/);
+  tagBy(null);
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  tagging: manual\nprojects:\n  - path: .\n    manifest: package.json\n",
+  );
+  expect(() => policy(commit())).toThrow(/release_tag_by/);
+  rmSync(path.join(cwd, ".releasetools.yaml"));
+  tagBy("user");
+  expect(() => policy(commit())).toThrow(/needs \.releasetools\.yaml/);
 });
 function call(command, ...args) {
   if (command === "publish" && !args.includes("--repository"))
@@ -76,8 +108,9 @@ function setupRelease() {
   git("remote", "add", "origin", remote);
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
-    "release:\n  tagging: after-merge\nprojects:\n  - path: .\n    manifest: [package.json, generated.json]\n    changelog: CHANGELOG.md\n",
+    "release:\n  trigger: tag\nprojects:\n  - path: .\n    manifest: [package.json, generated.json]\n    changelog: CHANGELOG.md\n",
   );
+  tagBy("user");
   const key = path.join(cwd, ".git", "release-key");
   execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
   const signers = path.join(cwd, ".git", "signers");
@@ -104,11 +137,11 @@ test("impact checks the prospective tree against the target without changing the
   const target = bump("1.1.0");
   const impact = (base, sha) => call("impact", "--base", base, "--commit", sha);
   expect(impact(target, docs)).toMatchObject({
-    policy: "after-merge",
+    policy: "user",
     changesVersion: false,
   });
   expect(impact(start, target)).toMatchObject({
-    policy: "after-merge",
+    policy: "user",
     changesVersion: true,
   });
   expect(git("rev-parse", "HEAD")).toBe(target);
@@ -123,7 +156,7 @@ test("impact checks the prospective tree against the target without changing the
 test("impact uses the prospective policy and the net version across the review", () => {
   const manual = commit();
   expect(call("impact", "--base", manual, "--commit", manual)).toMatchObject({
-    policy: "manual",
+    policy: null,
     changesVersion: null,
   });
   setupRelease();
@@ -131,7 +164,7 @@ test("impact uses the prospective policy and the net version across the review",
   writeFileSync(path.join(cwd, "README.md"), "documentation after the bump");
   const head = commit();
   expect(call("impact", "--base", manual, "--commit", head)).toMatchObject({
-    policy: "after-merge",
+    policy: "user",
     changesVersion: true,
   });
   expect(
@@ -223,7 +256,7 @@ test("multi-project changes share the merge SHA and the losing remote race leave
   const remote = setupRelease();
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
-    "release:\n  tagging: after-merge\nprojects:\n  - path: [a,b]\n    manifest: package.json\n    tag: '{project}/v{version}'\n",
+    "release:\n  trigger: tag\nprojects:\n  - path: [a,b]\n    manifest: package.json\n    tag: '{project}/v{version}'\n",
   );
   for (const project of ["a", "b"]) {
     mkdirSync(path.join(cwd, project));
@@ -287,34 +320,32 @@ test("inconsistent manifests, decreases and missing changelog entries stop befor
     /Missing changelog/,
   );
 });
-test("manual and workflow owners leave publication to their owner and historical audits keep their original policy", () => {
+test("unset and workflow owners leave publication to their owner and historical audits keep their original policy", () => {
   setupRelease();
   const filename = path.join(cwd, ".releasetools.yaml");
-  const afterMerge = readFileSync(filename, "utf8");
-  writeFileSync(filename, afterMerge.replace("after-merge", "manual"));
+  const declared = readFileSync(filename, "utf8");
+  tagBy(null);
   const start = bump("1.0.0"),
     manual = bump("2.0.0");
   expect(refused(() => call("publish", "--commit", manual))).toMatchObject({
-    owner: "user",
+    policy: null,
     error: expect.any(String),
   });
   expect(call("plan", "--commit", manual)).toMatchObject({
-    owner: "user",
+    policy: null,
     tags: [],
   });
   writeFileSync(
     filename,
-    afterMerge.replace(
-      "tagging: after-merge",
-      "tagging: workflow\n  publish: publish.yml",
-    ),
+    declared.replace("trigger: tag", "trigger: tag\n  publish: publish.yml"),
   );
+  tagBy("github");
   const workflowSha = bump("3.0.0");
   expect(refused(() => call("publish", "--commit", workflowSha))).toMatchObject(
-    { owner: "workflow", error: expect.any(String) },
+    { policy: "github", error: expect.any(String) },
   );
   expect(call("plan", "--commit", workflowSha)).toMatchObject({
-    owner: "workflow",
+    policy: "github",
     tags: [],
   });
   expect(
@@ -327,7 +358,7 @@ test("manual and workflow owners leave publication to their owner and historical
     call("missing", "--since", manual, "--until", workflowSha).tags,
   ).toEqual([]);
 });
-test("feature-only commits, shallow history, and ambiguous after-merge namespaces refuse", () => {
+test("feature-only commits, shallow history, and ambiguous user-tagged namespaces refuse", () => {
   const remote = setupRelease();
   const sha = bump("1.0.0");
   git("switch", "-qc", "feature");
@@ -338,7 +369,7 @@ test("feature-only commits, shallow history, and ambiguous after-merge namespace
   );
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
-    "release:\n  tagging: after-merge\nprojects:\n  - path: [a,b]\n    manifest: package.json\n",
+    "release:\n  trigger: tag\nprojects:\n  - path: [a,b]\n    manifest: package.json\n",
   );
   expect(() => policy(commit())).toThrow();
   const clone = path.join(cwd, ".git", "shallow");
@@ -356,8 +387,8 @@ test("checks use the release SHA and existing tags still observe the exact publi
   writeFileSync(
     filename,
     readFileSync(filename, "utf8").replace(
-      "tagging: after-merge",
-      "tagging: after-merge\n  checks: checks.yml\n  publish: publish.yml",
+      "trigger: tag",
+      "trigger: tag\n  checks: checks.yml\n  publish: publish.yml",
     ),
   );
   const sha = bump("1.0.0");
@@ -414,8 +445,8 @@ test.each(["main", "stable"])(
     writeFileSync(
       filename,
       readFileSync(filename, "utf8").replace(
-        "tagging: after-merge",
-        "tagging: after-merge\n  checks: checks.yml\n  branch: " + branch,
+        "trigger: tag",
+        "trigger: tag\n  checks: checks.yml\n  branch: " + branch,
       ),
     );
     const sha = bump("1.0.0");
@@ -468,8 +499,8 @@ test.each([
   writeFileSync(
     filename,
     readFileSync(filename, "utf8").replace(
-      "tagging: after-merge",
-      "tagging: after-merge\n  checks: checks.yml",
+      "trigger: tag",
+      "trigger: tag\n  checks: checks.yml",
     ),
   );
   const older = bump("1.0.0");
@@ -518,8 +549,8 @@ test.each([
   writeFileSync(
     filename,
     readFileSync(filename, "utf8").replace(
-      "tagging: after-merge",
-      "tagging: after-merge\n  checks: checks.yml",
+      "trigger: tag",
+      "trigger: tag\n  checks: checks.yml",
     ),
   );
   const sha = bump("1.0.0");
@@ -611,11 +642,10 @@ console.log(JSON.stringify(runs.slice(0,Number(a[a.indexOf('--limit')+1]))));
 }
 
 function multi(policy, projects) {
+  tagBy(policy);
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
-    "release:\n  tagging: " +
-      policy +
-      "\n  publish: publish.yml\nprojects:\n  - path: [" +
+    "release:\n  publish: publish.yml\nprojects:\n  - path: [" +
       projects.join(",") +
       "]\n    manifest: package.json\n    tag: '{project}/v{version}'\n",
   );
@@ -626,7 +656,7 @@ function multi(policy, projects) {
 }
 test("a tag workflow refuses four new refs before signing and permits three beside an existing tag", () => {
   const remote = setupRelease();
-  multi("after-merge", ["a", "b", "c", "d"]);
+  multi("user", ["a", "b", "c", "d"]);
   const sha = commit();
   git("push", "-q", "origin", "main");
   const { execute, results } = forge(remote, sha);
@@ -652,7 +682,7 @@ test("a tag workflow refuses four new refs before signing and permits three besi
 });
 test("unknown workflow destination refuses before local or remote tag writes", () => {
   const remote = setupRelease();
-  multi("after-merge", ["a", "b"]);
+  multi("user", ["a", "b"]);
   const sha = commit();
   git("push", "-q", "origin", "main");
   expect(() => call("publish", "--commit", sha)).toThrow();
@@ -661,7 +691,7 @@ test("unknown workflow destination refuses before local or remote tag writes", (
 });
 test("a workflow observation error returns published ref evidence", () => {
   const remote = setupRelease();
-  multi("after-merge", ["a", "b"]);
+  multi("user", ["a", "b"]);
   const sha = commit();
   git("push", "-q", "origin", "main");
   const { execute, results } = forge(remote, sha);
@@ -677,7 +707,7 @@ test("a workflow observation error returns published ref evidence", () => {
 test("workflow audit keeps a project unconfirmed when only another tag has a successful run", () => {
   const remote = setupRelease();
   const start = commit();
-  multi("workflow", ["a", "b"]);
+  multi("github", ["a", "b"]);
   const sha = commit();
   git("push", "-q", "origin", "main");
   const { execute, results } = forge(remote, sha);
@@ -704,8 +734,8 @@ test("the full release checks every ownership mode before root-tag prechecks", (
       "utf8",
     );
   const release = read("release");
-  expect(release.indexOf("For every tagging policy")).toBeGreaterThan(0);
-  expect(release.indexOf("For every tagging policy")).toBeLessThan(
+  expect(release.indexOf("For every release_tag_by")).toBeGreaterThan(0);
+  expect(release.indexOf("For every release_tag_by")).toBeLessThan(
     release.indexOf("rt release::prechecks <version>"),
   );
   expect(release).toMatch(
@@ -740,8 +770,8 @@ test("checks-only publication reuses an existing signed tag without resolving a 
   writeFileSync(
     file,
     readFileSync(file, "utf8").replace(
-      "tagging: after-merge",
-      "tagging: after-merge\n  checks: tests.yml",
+      "trigger: tag",
+      "trigger: tag\n  checks: tests.yml",
     ),
   );
   const sha = bump("1.0.0");
@@ -843,24 +873,25 @@ test("full releases read the branch and landed policy independently of HEAD", ()
   setupRelease();
   const main = bump("1.0.0");
   git("switch", "-qc", "stable");
-  multi("workflow", ["a", "b"]);
+  multi("github", ["a", "b"]);
   const prefixed = commit();
   const file = path.join(cwd, ".releasetools.yaml");
   writeFileSync(
     file,
-    "release:\n  tagging: workflow\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
+    "release:\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
   );
+  tagBy("github");
   const landed = commit();
   git("switch", "-q", "main");
   expect(call("check-project", ".", "--commit", main)).toMatchObject({
-    policy: "after-merge",
+    policy: "user",
   });
   expect(() => call("check-project", "a", "--commit", prefixed)).toThrow(
     /a\/v\{version\}/,
   );
   expect(
     call("check-project", ".", "--commit", landed, "--dispatch"),
-  ).toMatchObject({ policy: "workflow" });
+  ).toMatchObject({ policy: "github" });
 });
 
 test("dispatch audit reads the release version and commit independently of the workflow head", () => {
@@ -868,8 +899,9 @@ test("dispatch audit reads the release version and commit independently of the w
   const start = bump("0.9.0");
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
-    "release:\n  tagging: workflow\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
+    "release:\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
   );
+  tagBy("github");
   const sha = bump("1.0.0");
   const { execute, results } = forge(remote, sha);
   const run = {
