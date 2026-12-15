@@ -51,6 +51,7 @@ const VENDORED = [
     `${PLUGINS_DIR}/release/bin/releasetools-config.cjs`,
     "@releasetools/config",
   ],
+  [`${PLUGINS_DIR}/release/bin/toolfile.cjs`, "@toolfile/toolfile"],
   [`${PLUGINS_DIR}/upkeep/bin/toolfile.cjs`, "@toolfile/toolfile"],
 ];
 

@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.12.0 - 2026-12-15
+
+### Added
+
+`/release:propose` decides whether a checkout can be released now. It stops before any other check unless the repository's `.toolfile` sets `[release] auto = true`. Otherwise it needs the checkout at the tip of the remote's default branch, a change since the last release tag whose type calls for a release, and passing CI on that tip. It asks the user, listing what the release holds and what was checked, and runs `/release:release` with the version on a yes. A breaking change at 1.0 or above, and a first release, are left to a person.
+
 ## 0.11.0 - 2026-12-06
 
 ### Added
