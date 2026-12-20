@@ -230,6 +230,48 @@ function commandCheck(files, { cwd, stdout }) {
   return problems.length === 0 ? EXIT_OK : EXIT_ERROR;
 }
 
+/**
+ * Gives the unreleased file the version its release declares.
+ *
+ * The release owns the version, so the file waits under a fixed name until
+ * then. Only the title changes: every entry keeps its id and its text.
+ */
+function commandRename(version, { cwd, project, stdout }) {
+  if (!VERSION.test(version)) {
+    throw new HelperError(
+      `'${version}' is not a version: write it as 1.2.3, with no leading v`,
+      EXIT_USAGE,
+    );
+  }
+  const directory = path.join(project, UPGRADE_DIR);
+  const from = path.join(directory, UNRELEASED);
+  const to = path.join(directory, `${version}.md`);
+  let renamed = null;
+  if (fs.existsSync(from)) {
+    const [title, ...rest] = fs.readFileSync(from, "utf8").split("\n");
+    if (!title.startsWith("# ")) {
+      throw new HelperError(
+        `${UNRELEASED} does not open with a title, so nothing was renamed`,
+      );
+    }
+    try {
+      // "wx" refuses a file that is already there, in the same step as the write.
+      fs.writeFileSync(to, [`# ${version}`, ...rest].join("\n"), {
+        flag: "wx",
+      });
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      throw new HelperError(
+        `${version}.md already exists beside ${UNRELEASED}, so nothing was renamed. Move the entries by hand`,
+      );
+    }
+    fs.rmSync(from);
+    renamed = path.relative(cwd, to).split(path.sep).join("/");
+  }
+  write(stdout, JSON.stringify({ renamed }, null, 2));
+  return EXIT_OK;
+}
+
 function write(stream, text) {
   stream.write(`${text}\n`);
 }
@@ -239,6 +281,10 @@ export function usage(invocation = "agent-upgrades.mjs") {
 
   check <file>...   Check the shape of upgrade files, and that no id repeats
                     across them. Prints their entries and every problem.
+  rename <version>  At a release, rename ${UNRELEASED} to <version>.md and set
+                    its title. Does nothing where there is no ${UNRELEASED}.
+
+  --path <dir>      The project's directory, for 'rename'. Default: this one.
 
 Upgrade files live in ${UPGRADE_DIR}/ inside a project's own directory:
 <version>.md for a release, ${UNRELEASED} before one has a version.`;
@@ -253,7 +299,10 @@ export function main(argv, options = {}) {
   try {
     parsed = parseArgs({
       args: argv,
-      options: { help: { type: "boolean", short: "h" } },
+      options: {
+        path: { type: "string" },
+        help: { type: "boolean", short: "h" },
+      },
       allowPositionals: true,
       strict: true,
     });
@@ -268,7 +317,13 @@ export function main(argv, options = {}) {
     return EXIT_OK;
   }
 
-  const shared = { cwd: options.cwd ?? process.cwd(), stdout, stderr };
+  const cwd = options.cwd ?? process.cwd();
+  const shared = {
+    cwd,
+    project: path.resolve(cwd, parsed.values.path?.trim() || "."),
+    stdout,
+    stderr,
+  };
   try {
     switch (command) {
       case "check":
@@ -276,6 +331,11 @@ export function main(argv, options = {}) {
           throw new HelperError("'check' needs a file", EXIT_USAGE);
         }
         return commandCheck(rest, shared);
+      case "rename":
+        if (rest.length !== 1) {
+          throw new HelperError("'rename' needs a version", EXIT_USAGE);
+        }
+        return commandRename(rest[0], shared);
       default:
         throw new HelperError(`unknown command '${command}'`, EXIT_USAGE);
     }

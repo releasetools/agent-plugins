@@ -226,3 +226,109 @@ describe("the check command", () => {
     expect(result.err).toMatch(/apply/);
   });
 });
+
+describe("the rename command", () => {
+  function project(root, at = "") {
+    const dir = path.join(root, at, ".releasetools/mind-the-diff");
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  it("renames unreleased.md and sets its title", () => {
+    const root = scratch();
+    const dir = project(root);
+    fs.writeFileSync(path.join(dir, "unreleased.md"), fixture("unreleased.md"));
+
+    const result = run(["rename", "0.16.0"], root);
+
+    expect(result.code).toBe(0);
+    expect(result.json).toEqual({
+      renamed: ".releasetools/mind-the-diff/0.16.0.md",
+    });
+    expect(fs.existsSync(path.join(dir, "unreleased.md"))).toBe(false);
+    const renamed = fs.readFileSync(path.join(dir, "0.16.0.md"), "utf8");
+    expect(renamed).toMatch(/^# 0\.16\.0\n\n## policy-behavior-floor\n/);
+    expect(renamed.split("\n").slice(1)).toEqual(
+      fixture("unreleased.md").split("\n").slice(1),
+    );
+    expect(problemsIn("0.16.0.md", parseUpgradeFile(renamed))).toEqual([]);
+  });
+
+  it("does nothing where there is no unreleased.md", () => {
+    const root = scratch();
+    project(root);
+
+    const result = run(["rename", "0.16.0"], root);
+
+    expect(result.code).toBe(0);
+    expect(result.json.renamed).toBeNull();
+  });
+
+  it("does nothing where the project has no upgrade files at all", () => {
+    const result = run(["rename", "0.16.0"]);
+
+    expect(result.code).toBe(0);
+    expect(result.json.renamed).toBeNull();
+  });
+
+  it("refuses when the version already has a file, and changes nothing", () => {
+    const root = scratch();
+    const dir = project(root);
+    fs.writeFileSync(path.join(dir, "unreleased.md"), fixture("unreleased.md"));
+    fs.writeFileSync(path.join(dir, "0.16.0.md"), "# 0.16.0\n");
+
+    const result = run(["rename", "0.16.0"], root);
+
+    expect(result.code).toBe(1);
+    expect(result.err).toMatch(/0\.16\.0\.md already exists/);
+    expect(fs.readFileSync(path.join(dir, "unreleased.md"), "utf8")).toBe(
+      fixture("unreleased.md"),
+    );
+    expect(fs.readFileSync(path.join(dir, "0.16.0.md"), "utf8")).toBe(
+      "# 0.16.0\n",
+    );
+  });
+
+  it("refuses an unreleased.md that does not open with a title, and changes nothing", () => {
+    const root = scratch();
+    const dir = project(root);
+    fs.writeFileSync(path.join(dir, "unreleased.md"), "## an-entry\n\nx\n");
+
+    const result = run(["rename", "0.16.0"], root);
+
+    expect(result.code).toBe(1);
+    expect(result.err).toMatch(/title/);
+    expect(fs.existsSync(path.join(dir, "0.16.0.md"))).toBe(false);
+  });
+
+  it.each(["v0.16.0", "0.16", "unreleased"])(
+    "refuses %s as a version",
+    (version) => {
+      const result = run(["rename", version]);
+
+      expect(result.code).toBe(2);
+      expect(result.err).toMatch(/not a version/);
+    },
+  );
+
+  it("needs a version", () => {
+    const result = run(["rename"]);
+
+    expect(result.code).toBe(2);
+    expect(result.err).toMatch(/needs a version/);
+  });
+
+  it("renames inside the project that --path names", () => {
+    const root = scratch();
+    const dir = project(root, "plugins/a");
+    fs.writeFileSync(path.join(dir, "unreleased.md"), fixture("unreleased.md"));
+
+    const result = run(["rename", "0.16.0", "--path", "plugins/a"], root);
+
+    expect(result.code).toBe(0);
+    expect(result.json.renamed).toBe(
+      "plugins/a/.releasetools/mind-the-diff/0.16.0.md",
+    );
+    expect(fs.existsSync(path.join(dir, "0.16.0.md"))).toBe(true);
+  });
+});
