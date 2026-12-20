@@ -17,7 +17,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
+
+const config = createRequire(import.meta.url)("./releasetools-config.cjs");
 
 /**
  * The deterministic half of the mind-the-diff convention.
@@ -230,28 +233,66 @@ function commandCheck(files, { cwd, stdout }) {
   return problems.length === 0 ? EXIT_OK : EXIT_ERROR;
 }
 
+/** Orders two versions as Semantic Versioning does: below zero, zero or above. */
+const order = (one, other) =>
+  config.compareVersions(config.parseVersion(one), config.parseVersion(other));
+
 /**
- * Gives the unreleased file the version its release declares.
+ * Gives the file that waits for a release the version the release declares.
  *
- * The release owns the version, so the file waits under a fixed name until
- * then. Only the title changes: every entry keeps its id and its text.
+ * The release owns the version, so an entry waits in unreleased.md, or in the
+ * file of a version that a change claimed and no release carried. Only the
+ * name and the title change: every entry keeps its id and its text.
  */
-function commandRename(version, { cwd, project, stdout }) {
+
+function commandRename(version, { cwd, project, after, stdout }) {
   if (!VERSION.test(version)) {
     throw new HelperError(
       `'${version}' is not a version: write it as 1.2.3, with no leading v`,
       EXIT_USAGE,
     );
   }
+  for (const given of after === undefined ? [] : [after]) {
+    if (!VERSION.test(given)) {
+      throw new HelperError(
+        `'${given}' is not a version: write it as 1.2.3, with no leading v`,
+        EXIT_USAGE,
+      );
+    }
+    if (order(given, version) >= 0) {
+      throw new HelperError(
+        `--after is the release before ${version}, and ${given} is not older`,
+        EXIT_USAGE,
+      );
+    }
+  }
   const directory = path.join(project, UPGRADE_DIR);
-  const from = path.join(directory, UNRELEASED);
+  const names = fs.existsSync(directory)
+    ? fs.readdirSync(directory).sort()
+    : [];
+  // A version between the last release and this one was claimed by a change
+  // and carried by no release, so its file waits for this release too.
+  const waiting = names.filter((name) => {
+    const claimed = versionNamedBy(name);
+    return claimed === null
+      ? name === UNRELEASED
+      : after !== undefined &&
+          order(claimed, after) > 0 &&
+          order(claimed, version) < 0;
+  });
+  if (waiting.length > 1) {
+    throw new HelperError(
+      `${waiting.join(" and ")} all wait for ${version}, so nothing was renamed. Move the entries into one file by hand`,
+    );
+  }
   const to = path.join(directory, `${version}.md`);
   let renamed = null;
-  if (fs.existsSync(from)) {
+  if (waiting.length === 1) {
+    const from = path.join(directory, waiting[0]);
     const [title, ...rest] = fs.readFileSync(from, "utf8").split("\n");
     if (!title.startsWith("# ")) {
       throw new HelperError(
-        `${UNRELEASED} does not open with a title, so nothing was renamed`,
+        `${waiting[0]} does not open with a title, so nothing was renamed`,
       );
     }
     try {
@@ -262,7 +303,7 @@ function commandRename(version, { cwd, project, stdout }) {
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
       throw new HelperError(
-        `${version}.md already exists beside ${UNRELEASED}, so nothing was renamed. Move the entries by hand`,
+        `${version}.md already exists beside ${waiting[0]}, so nothing was renamed. Move the entries by hand`,
       );
     }
     fs.rmSync(from);
@@ -285,6 +326,8 @@ export function usage(invocation = "agent-upgrades.mjs") {
                     its title. Does nothing where there is no ${UNRELEASED}.
 
   --path <dir>      The project's directory, for 'rename'. Default: this one.
+  --after <version> The release before this one, for 'rename'. A file named for
+                    a version between the two is renamed as well.
 
 Upgrade files live in ${UPGRADE_DIR}/ inside a project's own directory:
 <version>.md for a release, ${UNRELEASED} before one has a version.`;
@@ -301,6 +344,7 @@ export function main(argv, options = {}) {
       args: argv,
       options: {
         path: { type: "string" },
+        after: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
       allowPositionals: true,
@@ -321,6 +365,7 @@ export function main(argv, options = {}) {
   const shared = {
     cwd,
     project: path.resolve(cwd, parsed.values.path?.trim() || "."),
+    after: parsed.values.after?.trim() || undefined,
     stdout,
     stderr,
   };

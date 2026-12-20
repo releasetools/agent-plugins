@@ -125,25 +125,32 @@ skill and word each entry drafted from a `diff` row with it, as
 a declared note stay as written.
 
 A release that carries a breaking change has an
-[upgrade file](../../references/upgrade-files.md). Give the unreleased one its
-version before the body is final:
+[upgrade file](../../references/upgrade-files.md). Give the file that waits for
+this release its version before the body is final:
 
 ```bash
-node "<upgrades>" rename <version>
+node "<upgrades>" rename <version> --after <previous version>
 ```
 
+`<previous version>` is the version of the previous tag that pass 1 printed.
+Leave `--after` out on a first release. The helper renames `unreleased.md`,
+or the file of a version between the two, which a change claimed and no
+release carried: `1.3.0.md` becomes `2.0.0.md` when 1.3.0 was never released.
+
 Pass the same `--path` you passed to `commits`. `renamed` is the file's new
-path, or null where the project had no `unreleased.md`. A refusal means the
-version already has a file beside `unreleased.md`: stop and say so, because
-somebody has to move the entries by hand.
+path, or null where no file waited. A refusal means that two files wait, or
+that the version already has a file beside the one that waits: stop and say
+so, because somebody has to move the entries by hand.
 
 The release has an upgrade file when `renamed` is not null, or when
 `.releasetools/mind-the-diff/<version>.md` is already in the project. Then end
-the body with one line that links the file at the tag this release will
-carry, which has the shape of the previous tag that pass 1 printed:
+the body with one line that links the file on the release branch, where every
+upgrade file stays and a later correction reaches it. The release branch is
+`release.branch` in `.releasetools.yaml`, or the default branch where that is
+unset:
 
 ```markdown
-To upgrade, follow [the upgrade file](<repository URL>/blob/<tag>/<path of the file>).
+To upgrade, follow [the upgrade file](<repository URL>/blob/<release branch>/<path of the file>).
 ```
 
 Show the body to the user, then pass it on standard input:

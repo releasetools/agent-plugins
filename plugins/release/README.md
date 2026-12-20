@@ -271,7 +271,7 @@ it, what to change and how to verify the change.
 | When        | Who                | What happens                                                                         |
 | ----------- | ------------------ | ------------------------------------------------------------------------------------ |
 | the change  | `/release:write`   | Adds the entry for a change marked breaking, then checks every file in the directory |
-| the release | `/release:prepare` | Renames `unreleased.md` to `<version>.md` and links the file from the release body   |
+| the release | `/release:prepare` | Renames the file that waits to `<version>.md`, and links it from the release body    |
 
 The entry goes in `<version>.md` when the project's manifest declares a
 version that is not released yet. Where the manifest still declares a released
@@ -289,13 +289,17 @@ after one broke something, to heal it.
 
 ```shell
 node bin/agent-upgrades.mjs check .releasetools/mind-the-diff/*.md
-node bin/agent-upgrades.mjs rename 1.3.0 --path plugins/docket
+node bin/agent-upgrades.mjs rename 1.3.0 --after 1.2.0 --path plugins/docket
 ```
 
-| Command  | What it prints                                                                                  | Exit                                  |
-| -------- | ----------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `check`  | Each file's entries, and every rule of the format a file breaks, an id two files share included | 1 when there is a problem             |
-| `rename` | The new path of `unreleased.md`, or null where there was none                                   | 1 when the version already has a file |
+| Command  | What it prints                                                                                  | Exit                                                     |
+| -------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `check`  | Each file's entries, and every rule of the format a file breaks, an id two files share included | 1 when there is a problem                                |
+| `rename` | The new path of the file that waited, or null where none did                                    | 1 when two files wait, or the version already has a file |
+
+`rename` moves `unreleased.md`. With `--after`, it also moves the file of a
+version between `--after` and the release, which a change claimed and no
+release carried.
 
 ## The files it writes
 

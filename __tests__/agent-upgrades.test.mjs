@@ -311,6 +311,78 @@ describe("the rename command", () => {
     },
   );
 
+  describe("with --after, for a version a change claimed and no release carried", () => {
+    function claimed(names) {
+      const root = scratch();
+      const dir = project(root);
+      for (const name of names) {
+        const title =
+          name === "unreleased.md" ? "Unreleased" : name.slice(0, -3);
+        fs.writeFileSync(
+          path.join(dir, name),
+          `# ${title}\n\n${ENTRY(`in-${name.replace(/[^a-z0-9]+/g, "-")}`)}`,
+        );
+      }
+      return { root, dir };
+    }
+
+    it("renames the claimed file and sets its title", () => {
+      const { root, dir } = claimed(["1.2.0.md", "1.3.0.md"]);
+
+      const result = run(["rename", "2.0.0", "--after", "1.2.0"], root);
+
+      expect(result.code).toBe(0);
+      expect(result.json.renamed).toBe(".releasetools/mind-the-diff/2.0.0.md");
+      expect(fs.readdirSync(dir).sort()).toEqual(["1.2.0.md", "2.0.0.md"]);
+      expect(fs.readFileSync(path.join(dir, "2.0.0.md"), "utf8")).toMatch(
+        /^# 2\.0\.0\n\n## in-1-3-0-md\n/,
+      );
+      expect(fs.readFileSync(path.join(dir, "1.2.0.md"), "utf8")).toMatch(
+        /^# 1\.2\.0\n/,
+      );
+    });
+
+    it("leaves the released file and the release's own file alone", () => {
+      const { root, dir } = claimed(["1.2.0.md", "2.0.0.md"]);
+
+      const result = run(["rename", "2.0.0", "--after", "1.2.0"], root);
+
+      expect(result.code).toBe(0);
+      expect(result.json.renamed).toBeNull();
+      expect(fs.readdirSync(dir).sort()).toEqual(["1.2.0.md", "2.0.0.md"]);
+    });
+
+    it("leaves a claimed file alone without --after", () => {
+      const { root, dir } = claimed(["1.3.0.md"]);
+
+      const result = run(["rename", "2.0.0"], root);
+
+      expect(result.json.renamed).toBeNull();
+      expect(fs.readdirSync(dir)).toEqual(["1.3.0.md"]);
+    });
+
+    it("refuses two files that wait for the release, and changes nothing", () => {
+      const { root, dir } = claimed(["1.3.0.md", "unreleased.md"]);
+
+      const result = run(["rename", "2.0.0", "--after", "1.2.0"], root);
+
+      expect(result.code).toBe(1);
+      expect(result.err).toMatch(/1\.3\.0\.md/);
+      expect(result.err).toMatch(/unreleased\.md/);
+      expect(fs.readdirSync(dir).sort()).toEqual(["1.3.0.md", "unreleased.md"]);
+    });
+
+    it.each([
+      [["rename", "2.0.0", "--after", "v1.2.0"], /'v1\.2\.0' is not a version/],
+      [["rename", "2.0.0", "--after", "2.0.0"], /--after/],
+    ])("refuses %j as a usage error", (argv, message) => {
+      const result = run(argv);
+
+      expect(result.code).toBe(2);
+      expect(result.err).toMatch(message);
+    });
+  });
+
   it("needs a version", () => {
     const result = run(["rename"]);
 
@@ -356,6 +428,18 @@ describe("what the skills tell an agent", () => {
   it("release stages the renamed upgrade file with the release", () => {
     expect(skill("release")).toMatch(
       /<release-files>[^.]*<path>\/\.releasetools\/mind-the-diff/,
+    );
+  });
+
+  it("prepare links the upgrade file on the release branch", () => {
+    expect(skill("prepare")).toMatch(
+      /blob\/<release branch>\/<path of the file>/,
+    );
+  });
+
+  it("prepare passes the previous version to rename", () => {
+    expect(skill("prepare")).toMatch(
+      /rename <version> --after <previous version>/,
     );
   });
 
