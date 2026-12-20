@@ -37,25 +37,22 @@ Antigravity installs every plugin in this repository; Hermes installs `release`.
 
 Use `/release:<skill>` in Claude Code and `$release:<skill>` in Codex.
 
-| Skill       | Arguments                                                         | What it does                                                     |
-| ----------- | ----------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `write`     | `[--pr <number>] [--base <ref>] [--path <dir>] [--none]`          | Write this change's note into the pull request and changelog     |
-| `prepare`   | `<version> [--path <dir>] [--at <rev>]`                           | Collate a release's changelog entry                              |
-| `upgrade`   | `<repository> [--from <version>] [--to <version>] [--path <dir>]` | Apply a project's upgrade files to what the user owns            |
-| `tag`       | `impact`, `plan`, `publish`, or `missing` with exact commit IDs   | Plan and publish confirmed release tags or audit a history range |
-| `release`   | `<version> [--path <dir>]`                                        | Run a release through publication                                |
-| `propose`   |                                                                   | Ask before releasing what is due, where `[release] auto = true`  |
-| `init-repo` | `[tag \| dispatch \| both]`                                       | Configure the publish workflow through a pull request            |
-| `preflight` | `[user \| project]`                                               | Configure the selected client’s publishing permissions           |
-| `help`      |                                                                   | List the skills and their requirements                           |
+| Skill       | Arguments                                                       | What it does                                                     |
+| ----------- | --------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `write`     | `[--pr <number>] [--base <ref>] [--path <dir>] [--none]`        | Write this change's note into the pull request and changelog     |
+| `prepare`   | `<version> [--path <dir>] [--at <rev>]`                         | Collate a release's changelog entry                              |
+| `tag`       | `impact`, `plan`, `publish`, or `missing` with exact commit IDs | Plan and publish confirmed release tags or audit a history range |
+| `release`   | `<version> [--path <dir>]`                                      | Run a release through publication                                |
+| `propose`   |                                                                 | Ask before releasing what is due, where `[release] auto = true`  |
+| `init-repo` | `[tag \| dispatch \| both]`                                     | Configure the publish workflow through a pull request            |
+| `preflight` | `[user \| project]`                                             | Configure the selected client’s publishing permissions           |
+| `help`      |                                                                 | List the skills and their requirements                           |
 
 Asking for a release in plain words, such as "cut a release, version 1.2.3",
 runs `release`. `init-repo` and `preflight` run only when called by name.
 `write` and `prepare` can run independently; neither publishes a release.
 Both read the [shared release-note rules](references/release-notes.md) before
 drafting. The rules are an internal reference with no slash command.
-`upgrade` runs on its own too: it reads another project's releases and changes
-the user's files, never this repository's release.
 
 ## From release-notes
 
@@ -87,7 +84,7 @@ rule when a plugin upgrade changes that path.
 
 ## What it needs
 
-The note skills and `upgrade` need Node.js 24 or newer and `git`. `gh` is needed when
+The note skills need Node.js 24 or newer and `git`. `gh` is needed when
 `write --pr` updates a pull request or `prepare` fetches pull request evidence.
 The config reader ships with the plugin; it needs no `npm install`.
 `write` and `prepare` word the entries they draft with the
@@ -271,11 +268,10 @@ Each entry of that file covers one break: where it can reach, how to detect
 it, what to change and how to verify the change.
 [Upgrade files](references/upgrade-files.md) shows the shape of an entry.
 
-| When        | Who                | What happens                                                                             |
-| ----------- | ------------------ | ---------------------------------------------------------------------------------------- |
-| the change  | `/release:write`   | Adds the entry for a change marked breaking, then checks every file in the directory     |
-| the release | `/release:prepare` | Renames `unreleased.md` to `<version>.md` and links the file from the release body       |
-| the upgrade | `/release:upgrade` | Applies the files between two versions to the user's own files, and verifies each change |
+| When        | Who                | What happens                                                                         |
+| ----------- | ------------------ | ------------------------------------------------------------------------------------ |
+| the change  | `/release:write`   | Adds the entry for a change marked breaking, then checks every file in the directory |
+| the release | `/release:prepare` | Renames `unreleased.md` to `<version>.md` and links the file from the release body   |
 
 The entry goes in `<version>.md` when the project's manifest declares a
 version that is not released yet. Where the manifest still declares a released
@@ -283,30 +279,23 @@ version and the repository collates its changelog at release, the entry waits
 in `unreleased.md`. Where the repository writes a changelog entry per change,
 the version is bumped first.
 
-`/release:upgrade` reads the directory at the project's newest full release,
-or at the tag of the version to move to when that version is newer, and never
-at a branch. It runs every entry's `Detect` before it changes anything, shows
-what it found, stops for each item under `Ask first`, and runs `Verify` after
-each `Change`. For a project with no such directory it says that the project
-publishes no upgrade files. It does not say that nothing breaks.
+The plugin writes these files and applies none of them. An agent reads them
+as rules 19 to 26 of
+[FORMAT](https://github.com/releasetools/conventions/blob/main/FORMAT.md#upgrade-files)
+say: before somebody takes a release, to report what it breaks for them, and
+after one broke something, to heal it.
 
-`bin/agent-upgrades.mjs` does the three steps that have one right answer:
+`bin/agent-upgrades.mjs` does the two steps that have one right answer:
 
 ```shell
 node bin/agent-upgrades.mjs check .releasetools/mind-the-diff/*.md
 node bin/agent-upgrades.mjs rename 1.3.0 --path plugins/docket
-node bin/agent-upgrades.mjs select --from 1.1.0 --to 1.3.0 --dir .releasetools/mind-the-diff
 ```
 
 | Command  | What it prints                                                                                  | Exit                                  |
 | -------- | ----------------------------------------------------------------------------------------------- | ------------------------------------- |
 | `check`  | Each file's entries, and every rule of the format a file breaks, an id two files share included | 1 when there is a problem             |
 | `rename` | The new path of `unreleased.md`, or null where there was none                                   | 1 when the version already has a file |
-| `select` | The files after `--from`, up to and including `--to`, oldest first, with their entries          | 1 when a selected file is malformed   |
-
-Versions are compared as semantic versions, so `1.0.0-rc.1` comes before
-`1.0.0`. `select` prints `"published": false` where the directory does not
-exist.
 
 ## The files it writes
 

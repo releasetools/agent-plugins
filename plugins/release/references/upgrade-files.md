@@ -1,8 +1,8 @@
 # Upgrade files: what a breaking change ships
 
 A release note tells a reader that something broke. An upgrade entry tells them, or the agent working for them, which
-of their own files the break touches and what to do to each one. A person follows it as a runbook, and an agent applies
-it with `/release:upgrade`.
+of their own files the break touches and what to do to each one. A person follows it as a runbook. An agent
+reads it before they take the release, to say what breaks, or after the release broke something, to heal it.
 
 This page holds what the author of an entry needs. The format is the
 [mind-the-diff](https://github.com/releasetools/conventions/blob/main/conventions/mind-the-diff.md) convention, and every

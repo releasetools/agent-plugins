@@ -9,7 +9,7 @@ The standalone release-notes plugin's releases are in
 
 ### Added
 
-A change marked breaking ships an upgrade file, as the [mind-the-diff](https://github.com/releasetools/conventions/blob/main/conventions/mind-the-diff.md) convention defines. `/release:write` adds the change's entry to `.releasetools/mind-the-diff/` in the project: where the break can reach, how to detect it, what to change and how to verify the change. `/release:prepare` renames `unreleased.md` to the version being released and links the file from the release body. A new skill, `/release:upgrade <repository>`, applies the upgrade files between two versions to the user's own files, and answers what a changed setting does. `bin/agent-upgrades.mjs` checks an upgrade file's shape, renames the unreleased file and selects the files between two versions. `agent-notes.mjs change` prints `breaking` and each project's `upgradeFile`.
+A change marked breaking ships an upgrade file, as the [mind-the-diff](https://github.com/releasetools/conventions/blob/main/conventions/mind-the-diff.md) convention defines. `/release:write` adds the change's entry to `.releasetools/mind-the-diff/` in the project: where the break can reach, how to detect it, what to change and how to verify the change. `/release:prepare` renames `unreleased.md` to the version being released and links the file from the release body. `bin/agent-upgrades.mjs` checks an upgrade file's shape and renames the unreleased file. `agent-notes.mjs change` prints `breaking` and each project's `upgradeFile`.
 
 ## 0.14.0 - 2026-12-15
 

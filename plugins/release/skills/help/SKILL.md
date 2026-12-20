@@ -34,11 +34,6 @@ each entry the way their client invokes it: `/release:release` in Claude Code,
   into `CHANGELOG.md` and the worktree's `RELEASE_EDITMSG` scratch file. It
   renames `unreleased.md` to the version's upgrade file and links that file
   from the entry
-- `/release:upgrade <repository> [--from <version>] [--to <version>] [--path <dir>]` -
-  apply a project's upgrade files to what the user owns: detect what each
-  breaking change between the two versions touches, show it, ask what the
-  entry says to ask, change it and verify. It also answers what a changed
-  setting does, from the entries that name the key
 
 `write` and `prepare` read the shared release-note rules before drafting.
 
@@ -55,10 +50,6 @@ also need `gh`. `write` and `prepare` word their entries with
 technical-writer's `write-technical-prose` skill. Both stop after writing
 their files or updating the requested pull request description. Neither
 commits, tags, pushes, publishes, or picks a version.
-
-`upgrade` needs Node.js 24 or newer and `git`. It reads upgrade files only
-from a release of the project, never from a branch. It gives no credential,
-and it downloads nothing except a release of the project itself.
 
 `release` also needs [releasetools/cli](https://github.com/releasetools/cli)
 v0.4.0 or newer for its checks and bump, and authenticated `gh` for the pull
