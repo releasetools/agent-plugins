@@ -39,7 +39,8 @@ describe the problem, and wait for the answer:
 - what they ran, and what it printed;
 - what they updated before it stopped working.
 
-Do not go looking for a problem to heal.
+A command that this plugin's own steps ran is not the failure. Do not go
+looking for a problem to heal.
 
 ## B. The tool
 

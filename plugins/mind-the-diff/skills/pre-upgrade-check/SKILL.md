@@ -43,11 +43,13 @@ steps 1 to 5. Stop after step 5: the plan is the answer.
 - Ask nothing under `Ask first`. List what each entry asks, so the user can
   decide before they upgrade.
 - End with the command that heals after the upgrade:
-  `/mind-the-diff:post-upgrade-heal NAME --from <lower version>`.
+  `/mind-the-diff:post-upgrade-heal NAME --from <lower version>`. Where `NAME`
+  is a path that holds one version's copy, say that the command takes the path
+  of the new copy.
 
 ## What the check never does
 
 - Run a `Change`, or edit anything.
-- Install, update or download the tool.
+- Install or update the tool.
 - Say that an upgrade is safe. It reports what the project wrote down, and a
   project with no upgrade files wrote nothing.

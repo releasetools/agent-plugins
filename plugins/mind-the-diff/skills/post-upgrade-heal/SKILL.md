@@ -37,10 +37,12 @@ eight steps. This page says what those steps take here.
   only when a record states it. Otherwise go without a lower version: do not
   guess one, and do not ask for one.
 
-The files of a repository can be older than the tool on the machine. A
-repository that nobody healed after an earlier release still needs that
-release's entries. For a repository's files, go without a lower version
-unless the user gave `--from`.
+When `--from` equals the upper version, `NAME` points at a copy that still
+holds the version before. Say so, ask which copy is the new release, and stop.
+
+A lower version describes the tool on this machine. The files of a repository
+can be older than that, when nobody healed them after an earlier release. Say
+in the plan that entries before the lower version were not read.
 
 ## The failure, when the session shows one
 

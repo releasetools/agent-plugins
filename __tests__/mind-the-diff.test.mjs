@@ -229,6 +229,33 @@ describe("what the skills may do without asking", () => {
     expect(fs.existsSync(new URL("references/procedure.md", root))).toBe(true);
   });
 
+  it("the procedure reads the project list before it lists tags", () => {
+    const text = read("references/procedure.md");
+
+    expect(text.indexOf("show HEAD:.releasetools.yaml")).toBeLessThan(
+      text.indexOf("tag --list"),
+    );
+    expect(text).toMatch(/no `\.releasetools\.yaml`/);
+  });
+
+  it("the procedure puts the plan's confirmation before Ask first", () => {
+    const step = read("references/procedure.md").split("## 6. ")[1];
+
+    expect(step.split("## 7. ")[0]).toMatch(
+      /confirm the plan[^.]*before\s+the first item/,
+    );
+  });
+
+  it("post-upgrade-heal stops when NAME still holds the version before", () => {
+    expect(read("skills/post-upgrade-heal/SKILL.md")).toMatch(
+      /`--from` (is|equals) the upper version/,
+    );
+  });
+
+  it("doctor does not take its own steps' failures as the failure", () => {
+    expect(read("skills/doctor/SKILL.md")).toMatch(/this plugin's own steps/);
+  });
+
   it("pre-upgrade-check stops before any change", () => {
     const skill = read("skills/pre-upgrade-check/SKILL.md");
 
