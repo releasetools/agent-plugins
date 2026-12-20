@@ -1,0 +1,92 @@
+# Upgrade files: what a breaking change ships
+
+A release note tells a reader that something broke. An upgrade entry tells them, or the agent working for them, which
+of their own files the break touches and what to do to each one. A person follows it as a runbook, and an agent applies
+it with `/release:upgrade`.
+
+This page holds what the author of an entry needs. The format is the
+[mind-the-diff](https://github.com/releasetools/conventions/blob/main/conventions/mind-the-diff.md) convention, and every
+rule is in [FORMAT.md](https://github.com/releasetools/conventions/blob/main/FORMAT.md#upgrade-files).
+
+## Where the entry goes
+
+A project keeps its upgrade files in `.releasetools/mind-the-diff/`, inside its own directory:
+
+| File            | Holds                                                                         |
+| --------------- | ----------------------------------------------------------------------------- |
+| `<version>.md`  | The entries of one release, with no leading `v`. It opens with `# <version>`. |
+| `unreleased.md` | Entries merged while the manifest still declares a released version.          |
+
+`unreleased.md` opens with `# Unreleased`, and the release renames it. A release with no breaking change has no file.
+Prose that applies to the whole upgrade, such as the order of the work, goes under the title.
+
+The file of a release is never deleted. It can be corrected, and a correction keeps every id.
+
+## The shape of an entry
+
+```markdown
+## <id>
+
+<What changed, for somebody who runs the software.>
+
+### Where
+
+<The places the break can touch, and which of them somebody else also reads.>
+
+### Detect
+
+<Commands or checks that tell whether one place is affected. They change nothing.>
+
+### Ask first
+
+<What a person decides or confirms before Change runs.>
+
+### Change
+
+<What to do to an affected place. A step with one right result is a command.>
+
+### Verify
+
+<A check that passes only when the change to a place is complete.>
+```
+
+A place is one thing the entry can touch: a file on a machine, a file in a repository, a CI configuration, a key in a
+settings file.
+
+The id is lowercase and hyphenated, and no other upgrade file of the project uses it. It never changes, because the
+software names it when it refuses what the break replaced.
+
+After `Change` has run on a place, `Detect` finds nothing there. An upgrade file applied twice changes nothing the
+second time.
+
+## When `Ask first` is required
+
+The section sits between `Detect` and `Change`. An entry carries it in three cases:
+
+- `Change` cannot be undone.
+- `Change` alters a place that somebody else also reads. The section then names the version those readers need.
+- `Change` offers a choice.
+
+An entry outside those cases has no such section.
+
+## A key in a settings file
+
+Name the key, and say what each affected value does from this release on. An agent asked "this value changed, what
+happens" answers from that sentence, so write one for every value the break touches.
+
+## Commands
+
+- A command names the release that runs it, when that release is not the one the file belongs to.
+- A change to data nobody can edit safely by hand, such as a signed or an encrypted file, is a command. It names one
+  exact release of the project that provides the command.
+- An entry never asks for a credential.
+- A command downloads or installs nothing except a release of the project.
+
+## Check the shape
+
+```bash
+node "<plugin>/bin/agent-upgrades.mjs" check <directory>/*.md
+```
+
+It prints each file's entries and every rule a file breaks, and it catches an id that two files share. It cannot tell
+whether `Detect` finds the right places.

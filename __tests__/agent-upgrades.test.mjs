@@ -540,3 +540,15 @@ describe("the select command", () => {
     expect(result.code).toBe(0);
   });
 });
+
+describe("the release plugin's own upgrade files", () => {
+  it("ships one for its 0.13.0 break, and it is sound", () => {
+    const file = new URL(
+      "../plugins/release/.releasetools/mind-the-diff/0.13.0.md",
+      import.meta.url,
+    );
+    const parsed = parseUpgradeFile(fs.readFileSync(file, "utf8"));
+    expect(problemsIn("0.13.0.md", parsed)).toEqual([]);
+    expect(parsed.entries.map((entry) => entry.id)).toEqual(["release-tag-by"]);
+  });
+});
