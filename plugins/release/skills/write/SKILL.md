@@ -11,11 +11,14 @@ argument-hint: "[--pr <number>] [--base <ref>] [--path <dir>] [--none]"
 allowed-tools:
   - Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/agent-notes.mjs:*)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/bin/agent-notes.mjs":*)
+  - Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/agent-upgrades.mjs:*)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/bin/agent-upgrades.mjs":*)
   - Bash(git diff:*)
   - Bash(git status:*)
   - Bash(git log:*)
   - Read
   - Write
+  - Edit
 ---
 
 # write: one change's note
@@ -31,7 +34,8 @@ Nothing below repeats it.
 
 The helper is [`bin/agent-notes.mjs`](../../bin/agent-notes.mjs) at the root
 of this plugin, two directories above this file. Run it by its absolute path,
-written `<helper>` below.
+written `<helper>` below. [`bin/agent-upgrades.mjs`](../../bin/agent-upgrades.mjs)
+beside it is written `<upgrades>`.
 
 `--pr`, `--base`, `--path` and `--none`, when the user gives them, are used
 where the steps below name them, unchanged.
@@ -45,6 +49,8 @@ node "<helper>" change
 One call. It prints the fork point this branch is measured from, the projects
 the change lands in with the version and changelog each declares, every commit
 with what its subject declares, and the note the branch already carries.
+`breaking` says whether any commit is marked breaking, and each project names
+the `upgradeFile` that step 3 writes to.
 It clears `NOTE_EDITMSG`, so a run that fails leaves nothing behind.
 
 Which projects, which changelogs and which conventions all come from
@@ -78,15 +84,52 @@ Three outcomes, and say which one this is:
 - **A reader can observe something.** Draft one note. Then invoke the
   `technical-writer:write-technical-prose` skill and word the draft with it,
   as [the wording](../../references/release-notes.md#the-wording) says. The
-  result is the note exactly as it should be published, and step 3 takes it
+  result is the note exactly as it should be published, and step 4 takes it
   on standard input.
 - **A reader can observe nothing.** Declare that, rather than leaving the
-  question open: step 3 with `--none`.
+  question open: step 4 with `--none`.
 
 Prose only, and no version number in the note. The type in the subject decides
 the category, and the version is the manifest's business.
 
-## 3. Put it where it survives
+## 3. A breaking change writes its upgrade entry
+
+Only when `breaking` in step 1's output is true. Otherwise go to step 4.
+
+The note says that something broke. The upgrade entry tells a reader, or the
+agent working for them, which of their own files the break touches and what
+to do to each. Read [upgrade files](../../references/upgrade-files.md), then
+draft one entry for the break from the diff.
+
+Each project in step 1's output names its `upgradeFile`. Add the entry at the
+end of that file with the Edit tool, or create the file with the Write tool.
+A new file opens with `# <version>`, or with `# Unreleased` when it is
+`unreleased.md`. A project whose users the break does not reach gets no
+entry.
+
+Read the file first when it exists. When it already holds an entry for this
+break, from an earlier run of this skill, leave that entry and its id alone,
+or correct its text where the diff has moved on. Never add a second entry for
+the same break.
+
+A null `upgradeFile` comes with the reason in `upgradeFileWhy`:
+
+| why                   | what to do                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| `is already released` | the version has not moved yet. Bump it to what the line names, then run step 1 again |
+| anything else         | say the reason, and write no entry for that project                                  |
+
+Then check every upgrade file in that directory, so an id that another
+release already used is caught:
+
+```bash
+node "<upgrades>" check <directory>/*.md
+```
+
+Fix each problem it prints and run it again. The helper checks the shape.
+Whether `Detect` finds the right places is yours to get right.
+
+## 4. Put it where it survives
 
 ```bash
 node "<helper>" note --stdin --pr <number> <<'EOF'
@@ -122,7 +165,7 @@ question from what the change did, and the guards in
 [releasetools/actions](https://github.com/releasetools/actions) answer it on
 the pull request.
 
-## 4. Say what happened
+## 5. Say what happened
 
-One line per file written, and the note itself. The user is about to merge
+One line per file written, the upgrade file among them, and the note itself. The user is about to merge
 this: if the note is wrong, now is when it costs nothing to fix.

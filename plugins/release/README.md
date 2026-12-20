@@ -258,6 +258,49 @@ for itself. They are drafted separately and nothing reconciles them, so the
 repository's entry can summarise what the subtree entries said or say
 something none of them did.
 
+## A breaking change ships an upgrade file
+
+The plugin follows the
+[mind-the-diff](https://github.com/releasetools/conventions/blob/main/conventions/mind-the-diff.md)
+convention. A release that breaks something carries
+`.releasetools/mind-the-diff/<version>.md` inside the project's directory.
+Each entry of that file covers one break: where it can reach, how to detect
+it, what to change and how to verify the change.
+[Upgrade files](references/upgrade-files.md) shows the shape of an entry.
+
+| When        | Who                | What happens                                                                         |
+| ----------- | ------------------ | ------------------------------------------------------------------------------------ |
+| the change  | `/release:write`   | Adds the entry for a change marked breaking, then checks every file in the directory |
+| the release | `/release:prepare` | Renames the file that waits to `<version>.md`, and links it from the release body    |
+
+The entry goes in `<version>.md` when the project's manifest declares a
+version that is not released yet. Where the manifest still declares a released
+version and the repository collates its changelog at release, the entry waits
+in `unreleased.md`. Where the repository writes a changelog entry per change,
+the version is bumped first.
+
+The plugin writes these files and applies none of them. An agent reads them
+as rules 19 to 26 of
+[FORMAT](https://github.com/releasetools/conventions/blob/main/FORMAT.md#upgrade-files)
+say: before somebody takes a release, to report what it breaks for them, and
+after one broke something, to heal it.
+
+`bin/agent-upgrades.mjs` does the two steps that have one right answer:
+
+```shell
+node bin/agent-upgrades.mjs check .releasetools/mind-the-diff/*.md
+node bin/agent-upgrades.mjs rename 1.3.0 --after 1.2.0 --path plugins/docket
+```
+
+| Command  | What it prints                                                                                  | Exit                                                     |
+| -------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `check`  | Each file's entries, and every rule of the format a file breaks, an id two files share included | 1 when there is a problem                                |
+| `rename` | The new path of the file that waited, or null where none did                                    | 1 when two files wait, or the version already has a file |
+
+`rename` moves `unreleased.md`. With `--after`, it also moves the file of a
+version between `--after` and the release, which a change claimed and no
+release carried.
+
 ## The files it writes
 
 `CHANGELOG.md` gets a `## <version> - <ISO date>` section above every older

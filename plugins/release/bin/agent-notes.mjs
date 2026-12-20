@@ -22,6 +22,8 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { UNRELEASED, UPGRADE_DIR } from "./agent-upgrades.mjs";
+
 /**
  * The deterministic half of drafting release notes.
  *
@@ -1253,6 +1255,7 @@ function scope(shared) {
   const files = changedFiles(cwd, forkPoint);
   const all = projectsIn(root, config);
   const part = requiredPart(changes);
+  const entryPerChange = !config.except.includes("changelog-per-change");
 
   const projects = all
     .map((project) => {
@@ -1274,6 +1277,10 @@ function scope(shared) {
         }
       }
       const released = version !== null && isReleased(cwd, project, version);
+      const asksFor =
+        released && part !== null && version !== null
+          ? increment(version, part)
+          : null;
       return {
         path: project.path,
         label: project.label,
@@ -1289,16 +1296,50 @@ function scope(shared) {
         released,
         // 48b: this never writes a manifest. It says what the types ask for,
         // and the version is somebody else's to move.
-        asksFor:
-          released && part !== null && version !== null
-            ? increment(version, part)
-            : null,
+        asksFor,
+        ...upgradeFileFor(
+          path.join(root, project.path, UPGRADE_DIR),
+          { version, unreadable, released, asksFor },
+          entryPerChange && project.changelog !== null,
+        ),
         changed,
       };
     })
     .filter((project) => project.changed.length > 0);
 
-  return { root, config, against, forkPoint, range, changes, projects, part };
+  return {
+    root,
+    config,
+    against,
+    forkPoint,
+    range,
+    changes,
+    projects,
+    part,
+    entryPerChange,
+  };
+}
+
+/**
+ * Which upgrade file takes a breaking change's entry, or why none does.
+ *
+ * A project that owes a changelog entry per change bumps its version in the
+ * change, so a released version there means the bump has not happened yet.
+ * Anywhere else a released version is the normal state between releases, and
+ * the entry waits in the unreleased file.
+ */
+function upgradeFileFor(directory, project, owesEntry) {
+  if (project.released === true && !owesEntry) {
+    return {
+      upgradeFile: path.join(directory, UNRELEASED),
+      upgradeFileWhy: null,
+    };
+  }
+  const why = versionRefuses(project);
+  return {
+    upgradeFile: why ? null : path.join(directory, `${project.version}.md`),
+    upgradeFileWhy: why,
+  };
 }
 
 /** Whether a tag already names this version, in either shape the format allows. */
@@ -1343,10 +1384,11 @@ function commandChange(shared) {
         config: {
           file: CONFIG_FILENAME,
           found: found.config.found,
-          entryPerChange: !found.config.except.includes("changelog-per-change"),
+          entryPerChange: found.entryPerChange,
           except: found.config.except,
         },
         requires: found.part,
+        breaking: found.changes.some((change) => change.declares.breaking),
         projects: found.projects,
         changes: found.changes,
         note: declared
@@ -1383,7 +1425,7 @@ function commandNote(shared) {
     : { declared: true, none: false, text: drafted, blocks: 1 };
 
   const found = scope(shared);
-  const entryPerChange = !found.config.except.includes("changelog-per-change");
+  const { entryPerChange } = found;
   const wanted = shared.subtree
     ? found.projects.filter((project) => project.path === shared.subtree)
     : found.projects;
@@ -1451,6 +1493,11 @@ function refuses(project, entryPerChange, note) {
   if (!project.changelog) {
     return "declares no changelog";
   }
+  return versionRefuses(project);
+}
+
+/** Why a project's version cannot take this change, or null when it can. */
+function versionRefuses(project) {
   if (project.version === null) {
     return project.unreadable ?? "declares no version";
   }

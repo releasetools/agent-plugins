@@ -1174,6 +1174,94 @@ describe("one change, from the branch it is on", () => {
   });
 });
 
+describe("which upgrade file a breaking change writes to", () => {
+  const ONE = "projects:\n  - path: .\n    manifest: package.json\n";
+
+  function breaking(declaration: string, released: boolean) {
+    const root = repository();
+    declare(root, declaration);
+    commit(root, "feat: the project", {
+      "package.json": '{"version":"1.2.0"}\n',
+      "CHANGELOG.md": "# Changelog\n",
+    });
+    if (released) {
+      git(root, ["tag", "v1.2.0"]);
+    }
+    git(root, ["switch", "--quiet", "--create", "work"]);
+    commit(root, "feat!: drop the old flag", { "src/flag.js": "// gone\n" });
+    return { root, out: json(root, ["change", "--base", "main"]) };
+  }
+
+  it("names <version>.md when the version is not released", () => {
+    const { root, out } = breaking(ONE, false);
+
+    expect(out.breaking).toBe(true);
+    expect(out.projects[0].upgradeFile).toBe(
+      path.join(root, ".releasetools/mind-the-diff/1.2.0.md"),
+    );
+    expect(out.projects[0].upgradeFileWhy).toBeNull();
+  });
+
+  it("names unreleased.md when the version is released and no entry per change is owed", () => {
+    const { root, out } = breaking(ONE, true);
+
+    expect(out.projects[0].upgradeFile).toBe(
+      path.join(root, ".releasetools/mind-the-diff/unreleased.md"),
+    );
+  });
+
+  it("names no file, and says to bump first, when the version is released and an entry per change is owed", () => {
+    const { out } = breaking(`${ONE}    changelog: CHANGELOG.md\n`, true);
+
+    expect(out.projects[0].upgradeFile).toBeNull();
+    expect(out.projects[0].upgradeFileWhy).toMatch(
+      /1\.2\.0 is already released.*Bump it/,
+    );
+  });
+
+  it("names unreleased.md when the repository excepts an entry per change", () => {
+    const { root, out } = breaking(
+      `${ONE}    changelog: CHANGELOG.md\nconventions:\n  except:\n    - changelog-per-change\n`,
+      true,
+    );
+
+    expect(out.projects[0].upgradeFile).toBe(
+      path.join(root, ".releasetools/mind-the-diff/unreleased.md"),
+    );
+  });
+
+  it("names no file when the project has no tag namespace", () => {
+    const root = repository();
+    declare(
+      root,
+      "projects:\n  - path: [plugins/one, plugins/two]\n    manifest: plugin.json\n",
+    );
+    commit(root, "feat: the projects", {
+      "plugins/one/plugin.json": '{"version":"1.2.0"}\n',
+      "plugins/two/plugin.json": '{"version":"1.2.0"}\n',
+    });
+    git(root, ["switch", "--quiet", "--create", "work"]);
+    commit(root, "feat!: drop the old flag", { "plugins/one/flag.js": "//\n" });
+
+    const out = json(root, ["change", "--base", "main"]);
+
+    expect(out.projects[0].upgradeFile).toBeNull();
+    expect(out.projects[0].upgradeFileWhy).toMatch(/namespace/);
+  });
+
+  it("says a branch with no breaking change is not breaking", () => {
+    const root = repository();
+    declare(root, ONE);
+    commit(root, "feat: the project", {
+      "package.json": '{"version":"1.2.0"}\n',
+    });
+    git(root, ["switch", "--quiet", "--create", "work"]);
+    commit(root, "fix: a typo", { "src/flag.js": "// kept\n" });
+
+    expect(json(root, ["change", "--base", "main"]).breaking).toBe(false);
+  });
+});
+
 describe("a stacked pull request", () => {
   const HELPER = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
