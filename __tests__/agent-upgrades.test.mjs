@@ -607,6 +607,17 @@ describe("what the skills tell an agent", () => {
     expect(text).toMatch(/no tag names (it|that version)/);
   });
 
+  it("the README names the same release to read as the upgrade skill", () => {
+    const readme = fs.readFileSync(
+      new URL("../plugins/release/README.md", import.meta.url),
+      "utf8",
+    );
+
+    expect(readme).toMatch(
+      /newest full release,\s+or at the tag of the version/,
+    );
+  });
+
   it("upgrade reports the files select did not read", () => {
     expect(skill("upgrade")).toMatch(/`ignored`/);
   });

@@ -283,7 +283,8 @@ version and the repository collates its changelog at release, the entry waits
 in `unreleased.md`. Where the repository writes a changelog entry per change,
 the version is bumped first.
 
-`/release:upgrade` reads the directory at the project's newest release, never
+`/release:upgrade` reads the directory at the project's newest full release,
+or at the tag of the version to move to when that version is newer, and never
 at a branch. It runs every entry's `Detect` before it changes anything, shows
 what it found, stops for each item under `Ask first`, and runs `Verify` after
 each `Change`. For a project with no such directory it says that the project
