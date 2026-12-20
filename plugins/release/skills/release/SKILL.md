@@ -237,7 +237,7 @@ git push --set-upstream --no-follow-tags origin refs/heads/release/v<version>
 
 `<release-files>` names the reviewed files from this release, including any
 lockfile the bump command changed, and `<path>/.releasetools/mind-the-diff`
-when `prepare` printed a `renamed` path. `git diff` shows `unreleased.md`
+when `prepare` printed a `renamed` path. `git diff` shows the file that waited
 removed and not the new `<version>.md`, which is untracked until it is added:
 naming the directory stages both. Check `git show --stat` before pushing.
 

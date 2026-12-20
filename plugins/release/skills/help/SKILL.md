@@ -32,8 +32,8 @@ each entry the way their client invokes it: `/release:release` in Claude Code,
 - `/release:prepare <version> [--path <dir>]` - collate a release's entry
   from the notes its changes declare, ruling on changes without a note,
   into `CHANGELOG.md` and the worktree's `RELEASE_EDITMSG` scratch file. It
-  renames `unreleased.md` to the version's upgrade file and links that file
-  from the entry
+  gives the upgrade file that waits for the release its version and links
+  that file from the entry
 
 `write` and `prepare` read the shared release-note rules before drafting.
 
