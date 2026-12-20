@@ -552,3 +552,32 @@ describe("the release plugin's own upgrade files", () => {
     expect(parsed.entries.map((entry) => entry.id)).toEqual(["release-tag-by"]);
   });
 });
+
+describe("the upgrade skill", () => {
+  const read = (file) =>
+    fs.readFileSync(
+      new URL(`../plugins/release/${file}`, import.meta.url),
+      "utf8",
+    );
+
+  it("is listed in help with the arguments the skill declares", () => {
+    const skill = read("skills/upgrade/SKILL.md");
+
+    expect(skill).toMatch(/^name: upgrade$/m);
+    const hint = /^argument-hint: "(.+)"$/m.exec(skill)[1];
+    expect(hint).toBe(
+      "<repository> [--from <version>] [--to <version>] [--path <dir>]",
+    );
+    expect(read("skills/help/SKILL.md")).toContain(`/release:upgrade ${hint}`);
+    expect(read("README.md")).toContain(`\`${hint}\``);
+  });
+
+  it("may run the helper its steps name", () => {
+    const skill = read("skills/upgrade/SKILL.md");
+
+    expect(skill).toContain(
+      "Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/agent-upgrades.mjs:*)",
+    );
+    expect(skill).toMatch(/node "<upgrades>" select --from/);
+  });
+});

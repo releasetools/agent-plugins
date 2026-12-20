@@ -22,14 +22,23 @@ each entry the way their client invokes it: `/release:release` in Claude Code,
   publication rules at user or project scope after showing them. It
   runs only when called by name
 - `/release:write [--pr <number>]` - write this change's release note into
-  the pull request's description and each affected project's changelog
+  the pull request's description and each affected project's changelog. A
+  change marked breaking also gets its upgrade entry, in the project's
+  `.releasetools/mind-the-diff/`
 - `/release:propose` - decide whether this checkout can be released now:
   it stops unless the repository's toolfile sets `[release] auto = true`,
   then checks the changes since the last tag, the version they imply and CI,
   asks, and on a yes runs `/release:release` with that version
 - `/release:prepare <version> [--path <dir>]` - collate a release's entry
   from the notes its changes declare, ruling on changes without a note,
-  into `CHANGELOG.md` and the worktree's `RELEASE_EDITMSG` scratch file
+  into `CHANGELOG.md` and the worktree's `RELEASE_EDITMSG` scratch file. It
+  renames `unreleased.md` to the version's upgrade file and links that file
+  from the entry
+- `/release:upgrade <repository> [--from <version>] [--to <version>] [--path <dir>]` -
+  apply a project's upgrade files to what the user owns: detect what each
+  breaking change between the two versions touches, show it, ask what the
+  entry says to ask, change it and verify. It also answers what a changed
+  setting does, from the entries that name the key
 
 `write` and `prepare` read the shared release-note rules before drafting.
 
@@ -46,6 +55,10 @@ also need `gh`. `write` and `prepare` word their entries with
 technical-writer's `write-technical-prose` skill. Both stop after writing
 their files or updating the requested pull request description. Neither
 commits, tags, pushes, publishes, or picks a version.
+
+`upgrade` needs Node.js 24 or newer and `git`. It reads upgrade files only
+from a release of the project, never from a branch. It gives no credential,
+and it downloads nothing except a release of the project itself.
 
 `release` also needs [releasetools/cli](https://github.com/releasetools/cli)
 v0.4.0 or newer for its checks and bump, and authenticated `gh` for the pull
