@@ -20,9 +20,7 @@ allowed-tools:
 [rules.json](rules.json) holds the rules a release needs once the turn that
 started it has ended. The release skill's own `allowed-tools` lasts that one
 turn, and a release spends several waiting on checks. Auto mode then refuses
-to push the tag, since the push publishes, unless an allow rule covers it. The
-deny rules refuse a forced push or a moved tag, which the allow rules'
-trailing `*` would otherwise admit.
+to push the tag, since the push publishes, unless an allow rule covers it.
 
 Manual releases publish with `gw push --tag` to the default remote selected
 by `checkout.defaultRemote`, or the sole remote when that setting is absent.
@@ -71,17 +69,16 @@ since nothing carries from one command to the next.
 Where `TARGET` does not exist, every rule is missing. Otherwise:
 
 ```sh
-jq --slurpfile want RULES '$want[0].permissions as $w | {allow: ($w.allow - (.permissions.allow // [])), deny: ($w.deny - (.permissions.deny // []))}' TARGET
+jq --slurpfile want RULES '$want[0].permissions.allow - (.permissions.allow // [])' TARGET
 ```
 
 When jq cannot read the file, stop: name the file and what jq said, and
-change nothing. When both lists are empty, say the file already carries
+change nothing. When the list is empty, say the file already carries
 every rule, and stop.
 
 ## 3. Ask
 
-Write the file and every missing line in your reply, allow and deny apart,
-then ask: add them, or stop. Say that the allow lines let any session that
+Write the file and every missing line in your reply, then ask: add them, or stop. Say that the allow lines let any session that
 file covers sign a `v` tag and publish it with `gw push --tag` to the default
 remote without asking, and run the installed helper's publisher for
 repositories that set `release_tag_by = "user"`.
@@ -93,7 +90,7 @@ Merge into a temporary file, show the change, then copy it over the target:
 
 ```sh
 mktemp
-jq --slurpfile want RULES '$want[0].permissions as $w | .permissions.allow = (.permissions.allow // []) + ($w.allow - (.permissions.allow // [])) | .permissions.deny = (.permissions.deny // []) + ($w.deny - (.permissions.deny // []))' TARGET > TEMP
+jq --slurpfile want RULES '.permissions.allow = (.permissions.allow // []) + ($want[0].permissions.allow - (.permissions.allow // []))' TARGET > TEMP
 diff -u TARGET TEMP
 cp TEMP TARGET
 ```
@@ -113,6 +110,6 @@ refuses, print the `cp` command for the user to run with `!`, and stop.
 
 ## 5. Check and report
 
-Run step 2 again: both lists are empty. Report the file and the lines it
+Run step 2 again: the list is empty. Report the file and the lines it
 gained. For `project`, the file is not committed: say that it reaches other
 machines once it is merged through a pull request. Never commit it here.

@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.14.1 - 2026-12-20
+
+### Fixed
+
+`/release:preflight` wrote deny rules for `git push` and `git tag` with `--force` or `-f` into the settings file, and Claude Code then refused those commands in every session that file covers. It now adds only the allow rules a release needs. Deny rules from an earlier run stay in the file: delete them from `permissions.deny` to lift them.
+
 ## 0.14.0 - 2026-12-15
 
 ### Changed

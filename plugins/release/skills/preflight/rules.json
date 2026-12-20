@@ -4,16 +4,6 @@
       "Bash(git tag --sign v*)",
       "Bash(git verify-tag v*)",
       "Bash(gw push --tag v*)"
-    ],
-    "deny": [
-      "Bash(git push * --force)",
-      "Bash(git push * --force *)",
-      "Bash(git push * -f)",
-      "Bash(git push * -f *)",
-      "Bash(git tag * --force)",
-      "Bash(git tag * --force *)",
-      "Bash(git tag * -f)",
-      "Bash(git tag * -f *)"
     ]
   }
 }
