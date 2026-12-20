@@ -20,6 +20,7 @@ import os from "node:os";
 import path from "node:path";
 
 import {
+  compareVersions,
   main,
   parseUpgradeFile,
   problemsIn,
@@ -330,5 +331,212 @@ describe("the rename command", () => {
       "plugins/a/.releasetools/mind-the-diff/0.16.0.md",
     );
     expect(fs.existsSync(path.join(dir, "0.16.0.md"))).toBe(true);
+  });
+});
+
+describe("the order of two versions", () => {
+  it.each([
+    ["1.0.0", "1.0.1", -1],
+    ["1.10.0", "1.9.0", 1],
+    ["2.0.0", "10.0.0", -1],
+    ["1.0.0", "1.0.0", 0],
+    ["1.0.0-rc.1", "1.0.0", -1],
+    ["1.0.0-rc.10", "1.0.0-rc.2", 1],
+    ["1.0.0-rc10", "1.0.0-rc2", -1],
+    ["1.0.0-rc.1", "1.0.0-rc.1.1", -1],
+    ["1.0.0-1", "1.0.0-alpha", -1],
+    ["1.0.0+a", "1.0.0+b", 0],
+  ])("orders %s and %s", (a, b, expected) => {
+    expect(compareVersions(a, b)).toBe(expected);
+    expect(compareVersions(b, a)).toBe(-expected || 0);
+  });
+});
+
+describe("the select command", () => {
+  function published(names) {
+    const dir = path.join(scratch(), ".releasetools/mind-the-diff");
+    fs.mkdirSync(dir, { recursive: true });
+    for (const name of names) {
+      const stem = name.replace(/\.md$/, "");
+      const title = name === "unreleased.md" ? "Unreleased" : stem;
+      fs.writeFileSync(
+        path.join(dir, name),
+        `# ${title}\n\n${ENTRY(`break-in-${stem.replace(/[^a-z0-9]+/g, "-")}`)}`,
+      );
+    }
+    return dir;
+  }
+
+  const ALL = [
+    "0.13.0.md",
+    "0.15.0.md",
+    "1.0.0-rc.1.md",
+    "1.0.0.md",
+    "1.1.0.md",
+    "unreleased.md",
+    "README.md",
+  ];
+
+  it("takes the files after --from, up to and including --to, oldest first", () => {
+    const dir = published(ALL);
+
+    const result = run([
+      "select",
+      "--from",
+      "0.13.0",
+      "--to",
+      "1.0.0",
+      "--dir",
+      dir,
+    ]);
+
+    expect(result.code).toBe(0);
+    expect(result.json.published).toBe(true);
+    expect(result.json.files.map((file) => file.version)).toEqual([
+      "0.15.0",
+      "1.0.0-rc.1",
+      "1.0.0",
+    ]);
+    expect(result.json.files[0]).toEqual({
+      version: "0.15.0",
+      file: path.join(dir, "0.15.0.md"),
+      entries: [
+        {
+          id: "break-in-0-15-0",
+          summary: "What changed.",
+          sections: ["Where", "Detect", "Change", "Verify"],
+        },
+      ],
+    });
+    expect(result.json.ignored).toEqual(["README.md"]);
+  });
+
+  it("never selects unreleased.md", () => {
+    const dir = published(ALL);
+
+    const result = run([
+      "select",
+      "--from",
+      "0.1.0",
+      "--to",
+      "99.0.0",
+      "--dir",
+      dir,
+    ]);
+
+    expect(result.json.files.map((file) => file.version)).toEqual([
+      "0.13.0",
+      "0.15.0",
+      "1.0.0-rc.1",
+      "1.0.0",
+      "1.1.0",
+    ]);
+  });
+
+  it("selects nothing when the two versions are the same", () => {
+    const dir = published(ALL);
+
+    const result = run([
+      "select",
+      "--from",
+      "1.0.0",
+      "--to",
+      "1.0.0",
+      "--dir",
+      dir,
+    ]);
+
+    expect(result.code).toBe(0);
+    expect(result.json.published).toBe(true);
+    expect(result.json.files).toEqual([]);
+  });
+
+  it("refuses a --from newer than --to", () => {
+    const dir = published(ALL);
+
+    const result = run([
+      "select",
+      "--from",
+      "2.0.0",
+      "--to",
+      "1.0.0",
+      "--dir",
+      dir,
+    ]);
+
+    expect(result.code).toBe(2);
+    expect(result.err).toMatch(/2\.0\.0 is newer than 1\.0\.0/);
+  });
+
+  it.each([
+    ["no --from", ["--to", "1.0.0", "--dir", "."], /--from/],
+    ["no --to", ["--from", "1.0.0", "--dir", "."], /--to/],
+    ["no --dir", ["--from", "1.0.0", "--to", "2.0.0"], /--dir/],
+    [
+      "a version written with a v",
+      ["--from", "v1.0.0", "--to", "2.0.0", "--dir", "."],
+      /not a version/,
+    ],
+  ])("refuses %s", (_, argv, expected) => {
+    const result = run(["select", ...argv]);
+
+    expect(result.code).toBe(2);
+    expect(result.err).toMatch(expected);
+  });
+
+  it("says a project with no directory publishes nothing, and selects no file", () => {
+    const missing = path.join(scratch(), ".releasetools/mind-the-diff");
+
+    const result = run([
+      "select",
+      "--from",
+      "1.0.0",
+      "--to",
+      "2.0.0",
+      "--dir",
+      missing,
+    ]);
+
+    expect(result.code).toBe(0);
+    expect(result.json).toEqual({ published: false, files: [], ignored: [] });
+  });
+
+  it("refuses a selected file that check would fail", () => {
+    const dir = published(ALL);
+    fs.writeFileSync(
+      path.join(dir, "0.15.0.md"),
+      "# 0.15.0\n\n## a\n\nx\n\n### Where\n\n### Detect\n\n### Change\n",
+    );
+
+    const result = run([
+      "select",
+      "--from",
+      "0.13.0",
+      "--to",
+      "1.0.0",
+      "--dir",
+      dir,
+    ]);
+
+    expect(result.code).toBe(1);
+    expect(result.out).toBe("");
+    expect(result.err).toMatch(/0\.15\.0\.md: a: lacks the section Verify/);
+  });
+
+  it("leaves a malformed file outside the range alone", () => {
+    const dir = published(ALL);
+    fs.writeFileSync(path.join(dir, "1.1.0.md"), "nothing\n");
+
+    const result = run([
+      "select",
+      "--from",
+      "0.13.0",
+      "--to",
+      "1.0.0",
+      "--dir",
+      dir,
+    ]);
+
+    expect(result.code).toBe(0);
   });
 });

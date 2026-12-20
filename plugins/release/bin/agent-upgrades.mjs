@@ -20,11 +20,12 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 /**
- * The deterministic half of the mind-the-diff convention: whether an upgrade
- * file has the shape the format asks for.
+ * The deterministic half of the mind-the-diff convention.
  *
- * What an entry says is the author's, and applying one is an agent's. The
- * shape has one right answer, so it is checked here.
+ * What an entry says is the author's, and applying one is an agent's. Three
+ * steps have one right answer, so they are here: whether an upgrade file has
+ * the shape the format asks for, the name the unreleased file takes at a
+ * release, and which files take somebody from one version to another.
  *
  * https://github.com/releasetools/conventions/blob/main/FORMAT.md#upgrade-files
  */
@@ -237,12 +238,7 @@ function commandCheck(files, { cwd, stdout }) {
  * then. Only the title changes: every entry keeps its id and its text.
  */
 function commandRename(version, { cwd, project, stdout }) {
-  if (!VERSION.test(version)) {
-    throw new HelperError(
-      `'${version}' is not a version: write it as 1.2.3, with no leading v`,
-      EXIT_USAGE,
-    );
-  }
+  versionParts(version);
   const directory = path.join(project, UPGRADE_DIR);
   const from = path.join(directory, UNRELEASED);
   const to = path.join(directory, `${version}.md`);
@@ -272,6 +268,134 @@ function commandRename(version, { cwd, project, stdout }) {
   return EXIT_OK;
 }
 
+/** Reads a version, or refuses the text as a usage error. */
+function versionParts(text) {
+  const match = VERSION.exec(text);
+  if (!match) {
+    throw new HelperError(
+      `'${text}' is not a version: write it as 1.2.3, with no leading v`,
+      EXIT_USAGE,
+    );
+  }
+  return {
+    core: match.slice(1, 4).map(BigInt),
+    pre: match[4]?.split(".") ?? null,
+  };
+}
+
+const order = (one, other) => (one < other ? -1 : one > other ? 1 : 0);
+
+/**
+ * Orders two versions by Semantic Versioning precedence: -1, 0 or 1.
+ *
+ * A pre-release comes before its release. Its identifiers compare one by one,
+ * numbers as numbers and below any word, and the longer list wins a tie. Build
+ * metadata takes no part.
+ */
+export function compareVersions(a, b) {
+  const [one, other] = [versionParts(a), versionParts(b)];
+  for (let index = 0; index < 3; index += 1) {
+    const by = order(one.core[index], other.core[index]);
+    if (by !== 0) return by;
+  }
+  if (one.pre === null || other.pre === null) {
+    return order(one.pre === null ? 1 : 0, other.pre === null ? 1 : 0);
+  }
+  for (
+    let index = 0;
+    index < one.pre.length && index < other.pre.length;
+    index += 1
+  ) {
+    const [left, right] = [one.pre[index], other.pre[index]];
+    const numbers = [/^\d+$/.test(left), /^\d+$/.test(right)];
+    const by =
+      numbers[0] && numbers[1]
+        ? order(BigInt(left), BigInt(right))
+        : numbers[0] !== numbers[1]
+          ? order(numbers[1] ? 1 : 0, numbers[0] ? 1 : 0)
+          : order(left, right);
+    if (by !== 0) return by;
+  }
+  return order(one.pre.length, other.pre.length);
+}
+
+/**
+ * The upgrade files that take somebody from one version to another: every
+ * file after `from`, up to and including `to`, oldest first.
+ *
+ * A file whose shape is wrong stops the run, so nobody applies half an entry.
+ * A project with no directory publishes no upgrade files, which is not the
+ * same as a project with no breaking change, and the answer says which.
+ */
+function commandSelect({ cwd, from, to, dir, stdout }) {
+  for (const [flag, value] of [
+    ["--from", from],
+    ["--to", to],
+    ["--dir", dir],
+  ]) {
+    if (value === undefined) {
+      throw new HelperError(`'select' needs ${flag}`, EXIT_USAGE);
+    }
+  }
+  if (compareVersions(from, to) > 0) {
+    throw new HelperError(
+      `${from} is newer than ${to}: --from is the version in use, --to the one to move to`,
+      EXIT_USAGE,
+    );
+  }
+
+  const directory = path.resolve(cwd, dir);
+  const published = fs.existsSync(directory);
+  const versions = [];
+  const ignored = [];
+  for (const name of published ? fs.readdirSync(directory).sort() : []) {
+    const version = versionNamedBy(name);
+    if (version !== null) {
+      versions.push(version);
+    } else if (name !== UNRELEASED) {
+      ignored.push(name);
+    }
+  }
+
+  const files = versions
+    .filter(
+      (version) =>
+        compareVersions(version, from) > 0 && compareVersions(version, to) <= 0,
+    )
+    .sort(compareVersions)
+    .map((version) => {
+      const file = path.join(dir, `${version}.md`);
+      const { entries, problems } = checked(cwd, file);
+      return { version, file, entries, problems };
+    });
+
+  const problems = files.flatMap(({ file, problems: own }) =>
+    own.map((problem) => `${file}: ${problem}`),
+  );
+  if (problems.length > 0) {
+    throw new HelperError(
+      `an upgrade file in the range is malformed, so nothing was selected:\n${problems.join("\n")}`,
+    );
+  }
+  write(
+    stdout,
+    JSON.stringify(
+      {
+        published,
+        files: files.map(({ version, file, entries }) => ({
+          version,
+          file,
+          entries,
+        })),
+        ignored,
+      },
+      null,
+      2,
+    ),
+  );
+  return EXIT_OK;
+}
+
 function write(stream, text) {
   stream.write(`${text}\n`);
 }
@@ -284,7 +408,15 @@ export function usage(invocation = "agent-upgrades.mjs") {
   rename <version>  At a release, rename ${UNRELEASED} to <version>.md and set
                     its title. Does nothing where there is no ${UNRELEASED}.
 
+  select            List the upgrade files after --from, up to and including
+                    --to, oldest first, with each entry's id, first paragraph
+                    and sections. "published": false means the directory does
+                    not exist, so the project publishes no upgrade files.
+
   --path <dir>      The project's directory, for 'rename'. Default: this one.
+  --from <version>  The version in use, for 'select'.
+  --to <version>    The version to move to, for 'select'.
+  --dir <directory> The ${UPGRADE_DIR}/ directory to read, for 'select'.
 
 Upgrade files live in ${UPGRADE_DIR}/ inside a project's own directory:
 <version>.md for a release, ${UNRELEASED} before one has a version.`;
@@ -301,6 +433,9 @@ export function main(argv, options = {}) {
       args: argv,
       options: {
         path: { type: "string" },
+        from: { type: "string" },
+        to: { type: "string" },
+        dir: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
       allowPositionals: true,
@@ -321,6 +456,9 @@ export function main(argv, options = {}) {
   const shared = {
     cwd,
     project: path.resolve(cwd, parsed.values.path?.trim() || "."),
+    from: parsed.values.from?.trim() || undefined,
+    to: parsed.values.to?.trim() || undefined,
+    dir: parsed.values.dir?.trim() || undefined,
     stdout,
     stderr,
   };
@@ -336,6 +474,8 @@ export function main(argv, options = {}) {
           throw new HelperError("'rename' needs a version", EXIT_USAGE);
         }
         return commandRename(rest[0], shared);
+      case "select":
+        return commandSelect(shared);
       default:
         throw new HelperError(`unknown command '${command}'`, EXIT_USAGE);
     }
