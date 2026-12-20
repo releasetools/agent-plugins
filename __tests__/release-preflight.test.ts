@@ -44,7 +44,6 @@ const RELEASE = fs.readFileSync(
 );
 const WANTED = JSON.parse(fs.readFileSync(RULES, "utf8")).permissions as {
   allow: string[];
-  deny: string[];
 };
 
 /** A `Bash(...)` rule as a whole-command pattern, `*` matching anything. */
@@ -124,27 +123,6 @@ describe("/release:preflight", () => {
     }
   });
 
-  it("denies a forced push or a moved tag, and nothing the release runs", () => {
-    for (const forced of [
-      "git push origin refs/tags/v1.2.3 --force",
-      "git push origin refs/tags/v1.2.3 -f",
-      "git push origin refs/tags/v1.2.3 --force origin",
-      'git tag --sign v1.2.3 "$RELEASE_SHA" --message "v1.2.3" --force',
-      'git tag --sign v1.2.3 "$RELEASE_SHA" -f --message "v1.2.3"',
-    ]) {
-      expect(WANTED.deny.some((rule) => matches(rule, forced))).toBe(true);
-    }
-    const commands = RELEASE.split("\n").filter((line) =>
-      /^(git (push|tag)|gw push) /.test(line),
-    );
-    expect(commands.length).toBeGreaterThan(0);
-    for (const command of commands) {
-      for (const rule of WANTED.deny) {
-        expect([rule, matches(rule, command)]).toEqual([rule, false]);
-      }
-    }
-  });
-
   it("appends each missing rule once and keeps everything else", () => {
     const held = WANTED.allow[1];
     const settings = {
@@ -155,13 +133,10 @@ describe("/release:preflight", () => {
     const missing = program("");
     const merge = program(" > TEMP");
 
-    expect(jq(missing, settings)).toEqual({
-      allow: WANTED.allow.filter((rule) => rule !== held),
-      deny: WANTED.deny,
-    });
-    const merged = jq(merge, settings) as typeof settings & {
-      permissions: { deny: string[] };
-    };
+    expect(jq(missing, settings)).toEqual(
+      WANTED.allow.filter((rule) => rule !== held),
+    );
+    const merged = jq(merge, settings) as typeof settings;
     expect(Object.keys(merged)).toEqual(["env", "permissions", "autoMode"]);
     expect(merged.env).toEqual(settings.env);
     expect(merged.autoMode).toEqual(settings.autoMode);
@@ -172,10 +147,9 @@ describe("/release:preflight", () => {
         ...WANTED.allow.filter((rule) => rule !== held),
       ],
       ask: ["Bash(rm *)"],
-      deny: WANTED.deny,
     });
     expect(jq(merge, merged)).toEqual(merged);
-    expect(jq(missing, merged)).toEqual({ allow: [], deny: [] });
+    expect(jq(missing, merged)).toEqual([]);
   });
 
   it("writes every rule into a file that does not exist yet", () => {
@@ -196,12 +170,9 @@ it("prepares publisher rules for the installed helper and exact subcommand", () 
     expect(result.status).toBe(0);
     return result.stdout.trim();
   };
-  const claude = JSON.parse(rules("claude")).permissions;
-  expect(claude.allow).toEqual([
-    ...WANTED.allow,
-    "Bash(node " + helper + " publish --commit *)",
-  ]);
-  expect(claude.deny).toEqual(WANTED.deny);
+  expect(JSON.parse(rules("claude")).permissions).toEqual({
+    allow: [...WANTED.allow, "Bash(node " + helper + " publish --commit *)"],
+  });
   expect(rules("codex")).toBe(
     "prefix_rule(pattern=" +
       JSON.stringify(["node", helper, "publish", "--commit"]) +

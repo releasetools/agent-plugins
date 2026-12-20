@@ -11,6 +11,12 @@ The standalone release-notes plugin's releases are in
 
 A change marked breaking ships an upgrade file, as the [mind-the-diff](https://github.com/releasetools/conventions/blob/main/conventions/mind-the-diff.md) convention defines. `/release:write` adds the change's entry to `.releasetools/mind-the-diff/` in the project: where the break can reach, how to detect it, what to change and how to verify the change. `/release:prepare` renames `unreleased.md`, or the file of a version that was claimed and never released, to the version being released, and links the file on the release branch from the release body. `bin/agent-upgrades.mjs` checks an upgrade file's shape and renames the file that waits for a release. `agent-notes.mjs change` prints `breaking` and each project's `upgradeFile`.
 
+## 0.14.1 - 2026-12-20
+
+### Fixed
+
+`/release:preflight` wrote deny rules for `git push` and `git tag` with `--force` or `-f` into the settings file, and Claude Code then refused those commands in every session that file covers. It now adds only the allow rules a release needs. Deny rules from an earlier run stay in the file: delete them from `permissions.deny` to lift them.
+
 ## 0.14.0 - 2026-12-15
 
 ### Changed
