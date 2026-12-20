@@ -581,3 +581,53 @@ describe("the upgrade skill", () => {
     expect(skill).toMatch(/node "<upgrades>" select --from/);
   });
 });
+
+describe("what the skills tell an agent", () => {
+  const skill = (name) =>
+    fs.readFileSync(
+      new URL(`../plugins/release/skills/${name}/SKILL.md`, import.meta.url),
+      "utf8",
+    );
+  const frontMatter = (text) => text.split(/^---$/m)[1];
+
+  it("upgrade pre-approves no git command, so the client asks before each one", () => {
+    expect(frontMatter(skill("upgrade"))).not.toMatch(/Bash\(git/);
+  });
+
+  it("release stages the renamed upgrade file with the release", () => {
+    expect(skill("release")).toMatch(
+      /<release-files>[^.]*<path>\/\.releasetools\/mind-the-diff/,
+    );
+  });
+
+  it("upgrade reads the target's own tag when it is newer than the newest full release", () => {
+    const text = skill("upgrade");
+
+    expect(text).toMatch(/newer than that\s+release/);
+    expect(text).toMatch(/no tag names (it|that version)/);
+  });
+
+  it("upgrade reports the files select did not read", () => {
+    expect(skill("upgrade")).toMatch(/`ignored`/);
+  });
+
+  it("upgrade stops after the plan when the user asked only what breaks", () => {
+    expect(skill("upgrade")).toMatch(/asked only what breaks[^.]*stop/);
+  });
+
+  it("prepare adds the link line where entries are written per change", () => {
+    const perChange = skill("prepare").split(
+      "## A repository that writes its entries per change",
+    )[1];
+
+    expect(perChange).toMatch(/add (that|the) line/);
+  });
+
+  it("write leaves an upgrade entry that is already there alone", () => {
+    const step = skill("write").split(
+      "## 3. A breaking change writes its upgrade entry",
+    )[1];
+
+    expect(step.split("## 4.")[0]).toMatch(/already (holds|has)/);
+  });
+});

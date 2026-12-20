@@ -107,6 +107,11 @@ A new file opens with `# <version>`, or with `# Unreleased` when it is
 `unreleased.md`. A project whose users the break does not reach gets no
 entry.
 
+Read the file first when it exists. When it already holds an entry for this
+break, from an earlier run of this skill, leave that entry and its id alone,
+or correct its text where the diff has moved on. Never add a second entry for
+the same break.
+
 A null `upgradeFile` comes with the reason in `upgradeFileWhy`:
 
 | why                   | what to do                                                                           |

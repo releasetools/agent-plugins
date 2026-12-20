@@ -175,6 +175,7 @@ skill's, to run.
 Where `.releasetools.yaml` does not except `changelog-per-change`, every
 change wrote its own entry as it merged and the section is already there.
 Then this pass is an audit: read the section against the range and say what
-is missing, rather than writing it again. The rename in pass 3 still runs,
-and a version that has an upgrade file and no line linking it is one of the
-things missing.
+is missing, rather than writing it again. The rename in pass 3 still runs.
+Where the version has an upgrade file and its section has no line linking the
+file, add that line at the end of the section in `CHANGELOG.md`, as pass 3
+words it, and say that you did.
