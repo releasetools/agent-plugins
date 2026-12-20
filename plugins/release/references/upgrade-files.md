@@ -17,7 +17,7 @@ A project keeps its upgrade files in `.releasetools/mind-the-diff/`, inside its 
 | `<version>.md`  | The entries of one release, with no leading `v`. It opens with `# <version>`. |
 | `unreleased.md` | Entries merged while the manifest still declares a released version.          |
 
-`unreleased.md` opens with `# Unreleased`, and the release renames it. A release with no breaking change has no file.
+`unreleased.md` opens with `# Unreleased`, and the release renames it. The release also renames the file of a version that a change claimed and no release carried, such as `1.3.0.md` at the release of 2.0.0. A release with no breaking change has no file.
 Prose that applies to the whole upgrade, such as the order of the work, goes under the title.
 
 The file of a release is never deleted. It can be corrected, and a correction keeps every id.
