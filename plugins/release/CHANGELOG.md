@@ -5,6 +5,14 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.20.0 - 2026-12-22
+
+### Changed
+
+`/release:configure-repo` is the name of the skill that sets up a repository. It also sets up the guards that check each pull request: it copies a workflow that runs `versions-guard`, `changelog-guard` and `mind-the-diff-guard` into `.github/workflows/`, adds the event types and the full checkout a workflow that already runs a guard lacks, and creates the labels `skip-versions-guard`, `skip-changelog-guard` and `do-not-mind-the-diff`. It leaves alone what is already set up. `--skip-guards` leaves the guards out.
+
+BREAKING CHANGE: `/release:init-repo` is gone. Type `/release:configure-repo`, which takes the same trigger argument.
+
 ## 0.19.1 - 2026-12-22
 
 ### Fixed
