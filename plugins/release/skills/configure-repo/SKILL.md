@@ -87,18 +87,21 @@ Run `node 'SCRIPT'` in the worktree, with the absolute path of
 [guards.mjs](guards.mjs) beside this file. It reads every workflow and the
 repository's labels, and prints:
 
-- `missing`: the guards no workflow uses, under any file name;
+- `missing`: the guards no workflow uses, under any file name. It leaves out
+  `changelog-guard` where `conventions.except` in `.releasetools.yaml` names
+  `changelog-per-change`, and `mind-the-diff-guard` where it names
+  `mind-the-diff`, since excepting the convention turns the guard off;
 - `gaps`: each workflow that uses a guard and lacks the event types `edited`,
   `labeled` or `unlabeled` (`types`), or a checkout with `fetch-depth: 0`
   (`history`);
-- `labels`: the labels from the table that the repository does not have.
+- `labels`: the labels from the table that the repository does not have, for
+  the guards that are not turned off.
 
 With all three lists empty, say that the guards are set up and change nothing.
 
 1. Where `missing` is not empty, copy [guards.yml](guards.yml) to
    `.github/workflows/guards.yml`, then adapt the copy:
-   - delete the step of each guard that is not in `missing`, and of each guard
-     whose convention `.releasetools.yaml` lists under `conventions.except`;
+   - delete the step of each guard that is not in `missing`;
    - pin `actions/checkout` and the guards the way the repository's other
      workflows pin actions, to a commit with the version in a comment where
      they do, and use the runner they use;

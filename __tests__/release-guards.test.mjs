@@ -104,6 +104,40 @@ describe("inspect", () => {
   });
 });
 
+describe("inspect reads more than one spelling", () => {
+  test("a types list written one event a line, and a quoted depth, are no gap", () => {
+    const text = workflow(["versions-guard"], {
+      types:
+        "types:\n      - opened\n      - edited # a changed title\n      - labeled\n      - unlabeled",
+      depth: 'fetch-depth: "0"',
+    });
+    expect(inspect([{ file: "a.yml", text }], []).gaps).toEqual([]);
+  });
+
+  test("a guard in a comment does not count", () => {
+    const text = workflow([]).concat(
+      "\n      # - uses: releasetools/actions/versions-guard@v0",
+    );
+    expect(inspect([{ file: "a.yml", text }], []).missing).toContain(
+      "versions-guard",
+    );
+  });
+});
+
+describe("conventions.except", () => {
+  test("a guard whose convention is excepted is neither missing nor owed a label", () => {
+    const report = inspect([], [], ["changelog-per-change", "mind-the-diff"]);
+    expect(report.missing).toEqual(["versions-guard"]);
+    expect(report.labels).toEqual(["skip-versions-guard"]);
+  });
+
+  test("versions-guard still runs when bump-from-type is excepted", () => {
+    expect(inspect([], [], ["bump-from-type"]).missing).toEqual(
+      Object.keys(GUARDS),
+    );
+  });
+});
+
 describe("the template", () => {
   test("has every guard and no gap", () => {
     const text = fs.readFileSync(

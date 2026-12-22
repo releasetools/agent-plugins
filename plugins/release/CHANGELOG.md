@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.20.1 - 2026-12-22
+
+### Fixed
+
+`/release:configure-repo` reads a `types:` list written one event a line and a quoted `fetch-depth: "0"`, and passes over a guard that sits in a comment. In 0.20.0 it reported the first two as gaps in a workflow that had none. It also asks for no workflow step and no label for `changelog-guard` or `mind-the-diff-guard` where `conventions.except` names the guard's convention.
+
 ## 0.20.0 - 2026-12-22
 
 ### Changed
