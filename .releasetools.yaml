@@ -12,7 +12,6 @@
 # to say the same thing.
 projects:
   - path:
-      - plugins/mind-the-diff
       - plugins/mutex
       - plugins/release
       - plugins/upkeep

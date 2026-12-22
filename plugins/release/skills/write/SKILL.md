@@ -94,7 +94,8 @@ the category, and the version is the manifest's business.
 
 ## 3. A breaking change writes its upgrade entry
 
-Only when `breaking` in step 1's output is true. Otherwise go to step 4.
+Skip to step 4 if `breaking` is false or `config.except` includes
+`mind-the-diff`.
 
 The note says that something broke. The upgrade entry tells a reader, or the
 agent working for them, which of their own files the break touches and what
@@ -138,8 +139,8 @@ release already used is caught:
 node "<upgrades>" check <directory>/*.md
 ```
 
-Fix each problem it prints and run it again. The helper checks the shape.
-Whether `Detect` finds the right places is yours to get right.
+Fix each problem it prints and run it again. Check that `Detect` finds the
+right places. Step 4 supplies the README automatically.
 
 ## 4. Put it where it survives
 
@@ -164,7 +165,11 @@ step again with `--pr <number>`: it replaces the block in place and leaves the
 changelog entries it already wrote alone. This measures the branch again, so
 give it the `--base` that step 1 had.
 
-Read what it prints. `skipped` is the part that needs you:
+The helper adds the project's first upgrade guide beside its first entry.
+Include each path in `guides` with the change. The helper preserves existing
+README text and adds the prompt only once.
+
+Check `skipped` for any changelog entries that need attention.
 
 | why                            | what to do                                                                         |
 | ------------------------------ | ---------------------------------------------------------------------------------- |

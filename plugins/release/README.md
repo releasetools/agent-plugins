@@ -291,10 +291,10 @@ what the software gives back is a notice: where to look, how to list the
 callers and what to review in each.
 [Upgrade files](references/upgrade-files.md) shows both shapes.
 
-| When        | Who                | What happens                                                                         |
-| ----------- | ------------------ | ------------------------------------------------------------------------------------ |
-| the change  | `/release:write`   | Adds the entry for a change marked breaking, then checks every file in the directory |
-| the release | `/release:prepare` | Renames the file that waits to `<version>.md`, and links it from the release body    |
+| When        | Who                | What happens                                                                      |
+| ----------- | ------------------ | --------------------------------------------------------------------------------- |
+| the change  | `/release:write`   | Adds the entry for a change marked breaking, then checks every upgrade file       |
+| the release | `/release:prepare` | Renames the file that waits to `<version>.md`, and links it from the release body |
 
 The entry goes in `<version>.md` when the project's manifest declares a
 version that is not released yet. Where the manifest still declares a released
@@ -302,11 +302,15 @@ version and the repository collates its changelog at release, the entry waits
 in `unreleased.md`. Where the repository writes a changelog entry per change,
 the version is bumped first.
 
-The plugin writes these files and applies none of them. An agent reads them
-as rules 19 to 26 of
-[FORMAT](https://github.com/releasetools/conventions/blob/main/FORMAT.md#upgrade-files)
-say: before somebody takes a release, to report what it breaks for them, and
-after one broke something, to heal it.
+Projects declared in `.releasetools.yaml` follow `mind-the-diff` unless
+`conventions.except` lists it. With the first upgrade entry, `/release:write`
+adds the [prompt](.releasetools/mind-the-diff/README.md) to
+`.releasetools/mind-the-diff/README.md`. It keeps your project notes and
+leaves an existing prompt alone. Both `check` and `id` skip the README.
+
+On GitHub, point your error at the [upgrade directory](.releasetools/mind-the-diff/).
+GitHub displays the README below the version files. For a closed-source tool,
+publish the Markdown files on your documentation site.
 
 `bin/agent-upgrades.mjs` does the three steps that have one right answer:
 

@@ -10,7 +10,13 @@ rule is in [FORMAT.md](https://github.com/releasetools/conventions/blob/main/FOR
 
 ## Where the entry goes
 
-A project keeps its upgrade files in `.releasetools/mind-the-diff/`, inside its own directory:
+Each project in `.releasetools.yaml` keeps upgrade files in its own
+`.releasetools/mind-the-diff/` directory. Skip this step if
+`conventions.except` lists `mind-the-diff`.
+
+When `agent-notes.mjs note` saves the first upgrade entry's note, it adds
+the [prompt](../.releasetools/mind-the-diff/README.md) to the project's
+`README.md` in that directory. The check and ID commands skip this file.
 
 | File            | Holds                                                                         |
 | --------------- | ----------------------------------------------------------------------------- |
