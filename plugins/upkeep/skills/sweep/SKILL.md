@@ -2,7 +2,7 @@
 name: sweep
 description: >
   Merge the safe Renovate and Dependabot pull requests across the GitHub
-  owners named in ~/.toolfile, after reading each diff for anything a
+  owners named in ~/.claude/upkeep.json, after reading each diff for anything a
   dependency update should not carry, and list the rest with the reason
   each waits for a person, along with open Dependabot alerts. Use when the
   user asks to sweep, merge or check dependency updates, Renovate or
@@ -27,9 +27,9 @@ plugin, two directories above this file. Run it by its absolute path, written
 node "<helper>" sweep
 ```
 
-It reads `[upkeep] owners` from `~/.toolfile` and from no other toolfile,
-since a repository's own `.toolfile` can be changed by anyone who lands a
-pull request there. Exit 1 prints why it stopped, such as the setting being
+It reads `owners` from `upkeep.json` in `~/.claude` and in the Codex home,
+`$CODEX_HOME` or `~/.codex`, and from no repository,
+since anyone who lands a pull request can change a repository's files. Exit 1 prints why it stopped, such as the setting being
 absent: show that line and stop. It prints JSON:
 
 - `pullRequests`: every open pull request from Renovate or Dependabot, with

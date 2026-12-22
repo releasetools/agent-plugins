@@ -9,8 +9,7 @@ catalogs, each plugin's `plugin.json`, and the readers the plugins carry.
 `npm run sync` copies each reader from the version pinned in `package.json`:
 
 - `plugins/release/bin/releasetools-config.cjs` from `@releasetools/config`;
-- `plugins/release/bin/toolfile.cjs` and `plugins/upkeep/bin/toolfile.cjs`
-  from `@toolfile/toolfile`.
+- `plugins/release/bin/upgrade-file.cjs` from `@releasetools/config/upgrade-file`.
 
 A plugin installs as a clone of its marketplace and never runs `npm install`,
 so a reader cannot be a dependency at runtime. Change one where it is

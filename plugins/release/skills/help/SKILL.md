@@ -26,7 +26,7 @@ each entry the way their client invokes it: `/release:release` in Claude Code,
   project that follows `mind-the-diff` gets an upgrade entry for each
   breaking change. The first entry adds a README in the same directory.
 - `/release:propose` - decide whether this checkout can be released now:
-  it stops unless the repository's toolfile sets `[release] auto = true`,
+  it stops unless you approved `propose` for it in `release.json`,
   then checks the changes since the last tag, the version they imply and CI,
   asks, and on a yes runs `/release:release` with that version
 - `/release:prepare <version> [--path <dir>]` - collate a release's entry

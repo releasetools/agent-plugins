@@ -21,10 +21,9 @@
     "node": ">=24.0.0"
   },
   "devDependencies": {
-    "@releasetools/config": "0.11.0",
+    "@releasetools/config": "0.12.0",
     "@swc/core": "^1.15.0",
     "@swc/jest": "^0.2.39",
-    "@toolfile/toolfile": "0.5.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.0.0",
     "jest": "^30.0.0",

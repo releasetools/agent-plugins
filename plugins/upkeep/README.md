@@ -24,17 +24,16 @@ codex plugin add upkeep@release-tools
 
 `gh`, signed in to an account that can merge in those repositories, and `gw`
 from `uv tool install git-worktrees`, which merges. Name the owners in your own
-`~/.toolfile`:
+`~/.claude/upkeep.json`:
 
-```toml
-# Settings for developer tools: https://github.com/toolfile/toolfile
-[upkeep]
-owners = ["octo-org", "octocat"]
+```json
+{ "owners": ["octo-org", "octocat"] }
 ```
 
-The plugin reads that key from `~/.toolfile` alone. A repository's `.toolfile`
-changes with any pull request that lands there, so it cannot widen what gets
-merged.
+In Codex the file is `upkeep.json` in `$CODEX_HOME` or `~/.codex`. The plugin
+reads both and joins them. Claude Code asks before an edit under `~/.claude` in
+its default and acceptEdits modes. A repository's files change
+with any pull request that lands there, so they cannot widen what gets merged.
 
 ## Commands
 

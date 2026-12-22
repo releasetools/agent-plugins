@@ -2,6 +2,12 @@
 
 Newest release first. Each says what changed, and the choices behind it.
 
+## 0.2.0 - 2026-12-22
+
+`/upkeep:sweep` reads the GitHub owners from `owners` in `~/.claude/upkeep.json`, and in `upkeep.json` in `$CODEX_HOME` or `~/.codex`. An agent guards writes to its own directory, so the owners stay the user's choice.
+
+BREAKING CHANGE: `~/.toolfile` is no longer read. Move `[upkeep] owners` to `~/.claude/upkeep.json`, as [the upgrade file](.releasetools/mind-the-diff/0.2.0.md) says.
+
 ## 0.1.0 - 2026-12-14
 
 `/upkeep:sweep` finds the open Renovate and Dependabot pull requests across the

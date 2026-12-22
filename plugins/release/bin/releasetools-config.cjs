@@ -284,9 +284,13 @@ function releaseFrom(value, where) {
   if ('tagging' in value) {
     // Refused rather than left alone: ignored, `tagging: workflow` would read as no requirement and allow direct tags.
     throw new ConfigError(
-      `${where} tagging is no longer read. Set release_tag_by in the [releasetools] table of the repository's .toolfile: ` +
+      `${where} tagging is no longer read. Set ${where} release_tag_by: ` +
         'user for manual or after-merge, github or ci for workflow',
     );
+  }
+  const tagBy = releaseTagByFrom(value['release_tag_by'], declared, where);
+  if (tagBy !== null) {
+    declared.release_tag_by = tagBy;
   }
   return declared;
 }
@@ -294,39 +298,20 @@ function releaseFrom(value, where) {
 /** Who may create a release tag, as `release_tag_by` names it. */
 const RELEASE_TAG_BY = ['user', 'github', 'ci'];
 
-/**
- * `release_tag_by` from the `[releasetools]` table of the repository's root
- * .toolfile, or null where it is unset, checked against the release settings
- * `settingsFrom` returned.
- *
- * `toolfile` is that file as a toolfile reader parses it, or null where the
- * repository has none. This package reads no files: the caller parses the file
- * at the commit it pins, and not the merged settings of the directories above
- * it, so a user's own toolfile cannot authorize tagging.
- */
-function releaseTagBy(toolfile, release = {}, where = '.toolfile') {
-  const table = toolfile?.releasetools;
-  if (table === undefined || table === null) {
-    return null;
-  }
-  if (typeof table !== 'object' || Array.isArray(table)) {
-    throw new ConfigError(`${where} releasetools must be a table`);
-  }
-  const value = table.release_tag_by;
-  if (value === undefined) {
+/** Who creates the release tag, checked against the keys that value needs. Null where the file says nothing. */
+function releaseTagByFrom(value, release, where) {
+  if (value === undefined || value === null) {
     return null;
   }
   if (!RELEASE_TAG_BY.includes(value)) {
-    throw new ConfigError(
-      `${where} [releasetools] release_tag_by must be user, github or ci, got ${JSON.stringify(value)}`,
-    );
+    throw new ConfigError(`${where} release_tag_by must be user, github or ci, got ${JSON.stringify(value)}`);
   }
   if (value === 'user' && release.trigger?.includes('dispatch')) {
-    throw new ConfigError(`${where} [releasetools] release_tag_by = "user" requires release.trigger: tag alone`);
+    throw new ConfigError(`${where} release_tag_by: user requires ${where} trigger: tag alone`);
   }
   if (value !== 'user' && !release.publish) {
     throw new ConfigError(
-      `${where} [releasetools] release_tag_by = "${value}" requires release.publish to name the workflow that creates the tag`,
+      `${where} release_tag_by: ${value} requires ${where} publish to name the workflow that creates the tag`,
     );
   }
   return value;
@@ -726,7 +711,6 @@ module.exports = {
   parseYaml,
   settingsFrom,
   projectsFrom,
-  releaseTagBy,
   projectTagPrefix,
   projectTagPrefixes,
   sourceCommitIn,

@@ -21,3 +21,8 @@ projects:
       - plugin.json
     changelog: CHANGELOG.md
     tag: "{project}/v{version}"
+
+release:
+  # Once validate.yml passes on a merge, ship-it signs and pushes a
+  # <plugin>/v<version> tag for each plugin whose version increased.
+  release_tag_by: user

@@ -1,4 +1,10 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -110,28 +116,36 @@ describe("verdict", () => {
   });
 });
 
+function settings(home, text, agent = ".claude") {
+  const dir = path.join(home, agent);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "upkeep.json"), text);
+}
+
 describe("owners", () => {
-  it("reads [upkeep] owners from the user's toolfile", () => {
+  it("reads owners from the user's settings", () => {
     const home = scratch();
-    writeFileSync(
-      path.join(home, ".toolfile"),
-      '[upkeep]\nowners = ["a", "b"]\n',
-    );
+    settings(home, '{"owners": ["a", "b"]}');
     expect(owners(home)).toEqual(["a", "b"]);
+    settings(home, '{"owners": ["b", "c"]}', ".codex");
+    expect(owners(home)).toEqual(["a", "b", "c"]);
   });
 
   it("refuses when the owners are unset", () => {
-    expect(() => owners(scratch())).toThrow("[upkeep] owners");
+    expect(() => owners(scratch())).toThrow("set owners in");
+  });
+
+  it("names a file that is not JSON", () => {
+    const home = scratch();
+    settings(home, "[upkeep]");
+    expect(() => owners(home)).toThrow("cannot read");
   });
 });
 
 describe("main", () => {
   it("sweeps through gh and prints the verdicts", () => {
     const home = scratch();
-    writeFileSync(
-      path.join(home, ".toolfile"),
-      '[upkeep]\nowners = ["octo"]\n',
-    );
+    settings(home, '{"owners": ["octo"]}');
     const bin = scratch();
     // A stand-in for gh that answers the four calls the sweep makes.
     const answers = {

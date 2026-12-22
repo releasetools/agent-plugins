@@ -5,6 +5,16 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.19.0 - 2026-12-22
+
+### Changed
+
+`release_tag_by` is read from `release:` in `.releasetools.yaml`, at the commit the plugin pins. The tag helper refuses a commit whose root `.toolfile` still has a `[releasetools]` table.
+
+`publish` signs and pushes tags only for a checkout that the user approved with `tag` in `release.json`, under `~/.claude` or the Codex home. `impact` reports the approval as `approved`. `/release:propose` needs `propose` there. A repository's own files can no longer turn either one on.
+
+BREAKING CHANGE: `.toolfile` is no longer read. Move `release_tag_by` to `release:` in `.releasetools.yaml`, and approve each checkout in `release.json`, as [the upgrade file](.releasetools/mind-the-diff/0.19.0.md) says.
+
 ## 0.18.0 - 2026-12-22
 
 ### Changed
