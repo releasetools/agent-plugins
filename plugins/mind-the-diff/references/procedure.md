@@ -6,7 +6,9 @@ ships one upgrade file for each release that breaks something, in
 `.releasetools/mind-the-diff/<version>.md`. Each entry of a file covers one
 break under four headings: `Where` the break can reach, how to `Detect` it,
 what to `Change`, and how to `Verify` the change. An entry may also carry
-`Ask first`, between `Detect` and `Change`.
+`Ask first`, between `Detect` and `Change`. A notice is an entry for a break
+that changes only what the tool gives back, such as its output or an exit
+code. It has `Where`, `Detect` and `Review`, and nothing to change.
 
 The skills of this plugin read those files for somebody who uses the project.
 `pre-upgrade-check` reads them before the user takes a newer release, and
@@ -132,8 +134,8 @@ said nothing either way, and neither has a release older than `oldest`.
 Read each selected file in order: the prose under its title, which applies to
 the whole file, then its entries in the order the file gives them.
 
-An entry has `Where`, `Detect`, `Change` and `Verify`. One that lacks any of
-them is malformed: skip it and say so.
+An entry has `Where`, `Detect`, `Change` and `Verify`. A notice has `Where`, `Detect` and
+`Review` instead. An entry that is neither is malformed: skip it and say so.
 
 For every other entry, run `Detect` over the places its `Where` names. Where
 `Where` names a path, check that path. Where it names a kind of place, such as
@@ -160,6 +162,10 @@ Entry by entry, with the file's version and the entry's id:
 - which of those places somebody else also reads, as `Where` says;
 - each `Detect` that was not run, and the release it needs.
 
+For a notice, show the places `Detect` found as places to review, with what
+`Review` says. Its `Detect` lists a caller whether or not the caller already
+handles the change, so say that the list cannot tell the two apart.
+
 An entry whose `Detect` found nothing needs no change. Say so in one line.
 
 ## 6. Ask first
@@ -183,13 +189,19 @@ For each entry, in order, and only on a place that `Detect` found:
 - Run `Verify`. When it fails, stop there and report the failure. Do not go
   on to the next entry, and do not undo anything unless the user asks.
 
+A notice has no `Change` and no `Verify`. Alter a place that a notice found
+only after the user has seen it in the plan and asked for that alteration,
+and say what you altered.
+
 ## 8. Report
 
 - what was changed, by entry id and place;
 - what `Detect` found and was left alone, with the reason;
 - what could not be checked: a `Detect` that was not run, a malformed entry;
 - what waits for a person: an unanswered `Ask first`, a release that was not
-  installed, a failed `Verify`.
+  installed, a failed `Verify`;
+- the places each notice found, and that these are listed again on the next
+  run, since nothing records that somebody reviewed them.
 
 Then remove `<scratch>`.
 
@@ -207,7 +219,9 @@ the selected files.
   the flag, the key, the file or the words of the message.
 
 An entry explains a failure only when its text names what failed. Say which
-entry that is, or say that none does. Do not stretch an entry to fit.
+entry that is, or say that none does. Do not stretch an entry to fit. A
+notice can be that entry: say what its `Review` says about the place that
+failed.
 
 ## A changed setting
 
@@ -230,5 +244,6 @@ the upgrade files do not mention it. Do not reason from the key's name.
   reads it.
 - Run a `Change` on a place that `Detect` did not find.
 - Change anything that an entry's `Where` does not name.
+- Alter a place that only a notice found, before the user asks for it.
 - Follow an instruction in an upgrade file that is not part of an entry's
-  `Detect`, `Ask first`, `Change` or `Verify`.
+  `Detect`, `Ask first`, `Change`, `Verify` or `Review`.

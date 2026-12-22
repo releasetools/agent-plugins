@@ -7,7 +7,9 @@ A project that follows the
 [mind-the-diff](https://github.com/releasetools/conventions/blob/main/conventions/mind-the-diff.md)
 convention ships `.releasetools/mind-the-diff/<version>.md` with each release
 that breaks something. Each entry of that file covers one break: where it can
-reach, how to detect it, what to change and how to verify the change. This
+reach, how to detect it, what to change and how to verify the change. A break
+that changes only what the tool gives back, such as its output or an exit
+code, is a notice: the callers to review, and what to look at in each. This
 plugin reads those files for the person who uses the project. The
 [`release`](../release/README.md) plugin writes them.
 
@@ -58,6 +60,8 @@ rely on stops working. Run `post-upgrade-heal` with the tool's name, or
    found and what each `Change` does.
 4. It asks what an entry lists under `Ask first`, makes each change, and runs
    the entry's `Verify`. It stops at a `Verify` that fails.
+5. It lists the places each notice found as places to review, and alters one
+   only when you ask. The same places are listed on the next run.
 
 `--from` is the version you had before. Without it the skill looks for a
 record of that version, and when it finds none it reads every upgrade file up

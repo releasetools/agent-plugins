@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "mind-the-diff",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Check what a new release of a tool breaks for you before you take it, and heal what one broke, from the upgrade files its project publishes",
   "author": {
     "name": "ReleaseTools",

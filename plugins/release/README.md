@@ -265,8 +265,10 @@ The plugin follows the
 convention. A release that breaks something carries
 `.releasetools/mind-the-diff/<version>.md` inside the project's directory.
 Each entry of that file covers one break: where it can reach, how to detect
-it, what to change and how to verify the change.
-[Upgrade files](references/upgrade-files.md) shows the shape of an entry.
+it, what to change and how to verify the change. A break that changes only
+what the software gives back is a notice: where to look, how to list the
+callers and what to review in each.
+[Upgrade files](references/upgrade-files.md) shows both shapes.
 
 | When        | Who                | What happens                                                                         |
 | ----------- | ------------------ | ------------------------------------------------------------------------------------ |

@@ -256,6 +256,28 @@ describe("what the skills may do without asking", () => {
     expect(read("skills/doctor/SKILL.md")).toMatch(/this plugin's own steps/);
   });
 
+  it("the procedure does not call a notice malformed", () => {
+    const step = read("references/procedure.md").split("## 4. ")[1];
+
+    expect(step.split("## 5. ")[0]).toMatch(
+      /A notice has `Where`, `Detect` and\s+`Review`/,
+    );
+  });
+
+  it("the procedure alters a place a notice found only when the user asks", () => {
+    const step = read("references/procedure.md").split("## 7. ")[1];
+
+    expect(step.split("## 8. ")[0]).toMatch(
+      /notice has no `Change`[^.]*\.\s+Alter a place[^.]*only after the user/,
+    );
+  });
+
+  it("the report says that a notice's places are listed again next time", () => {
+    const step = read("references/procedure.md").split("## 8. ")[1];
+
+    expect(step.split("## A failure")[0]).toMatch(/notice[^.]*listed again/);
+  });
+
   it("pre-upgrade-check stops before any change", () => {
     const skill = read("skills/pre-upgrade-check/SKILL.md");
 

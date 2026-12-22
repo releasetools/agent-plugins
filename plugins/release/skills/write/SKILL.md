@@ -99,7 +99,9 @@ Only when `breaking` in step 1's output is true. Otherwise go to step 4.
 The note says that something broke. The upgrade entry tells a reader, or the
 agent working for them, which of their own files the break touches and what
 to do to each. Read [upgrade files](../../references/upgrade-files.md), then
-draft one entry for the break from the diff.
+draft one entry for the break from the diff. Where the break changes what the
+software gives back and a call to it is written as before, the entry is a
+notice, as that page says.
 
 Each project in step 1's output names its `upgradeFile`. Add the entry at the
 end of that file with the Edit tool, or create the file with the Write tool.
