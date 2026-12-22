@@ -108,6 +108,10 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: releasetools/actions/changelog-guard@v0
 
+      - name: ✅ A breaking change ships its upgrade entry
+        if: github.event_name == 'pull_request'
+        uses: releasetools/actions/mind-the-diff-guard@v0
+
       - name: 📦 Install the pinned Claude Code CLI
         run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 

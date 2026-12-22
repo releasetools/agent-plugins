@@ -525,6 +525,7 @@ conventions:
       "CHANGELOG.md",
       "README.md",
       "LICENSE",
+      ".releasetools/mind-the-diff/**",
     ]);
   });
 
