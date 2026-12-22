@@ -20,7 +20,7 @@ A project keeps its upgrade files in `.releasetools/mind-the-diff/`, inside its 
 `unreleased.md` opens with `# Unreleased`, and the release renames it. The release also renames the file of a version that a change claimed and no release carried, such as `1.3.0.md` at the release of 2.0.0. A release with no breaking change has no file.
 Prose that applies to the whole upgrade, such as the order of the work, goes under the title.
 
-The file of a release is never deleted. It can be corrected, and a correction keeps every id.
+The file of a release is never deleted. It can be corrected, ids included.
 
 ## The shape of an entry
 
@@ -53,8 +53,10 @@ The file of a release is never deleted. It can be corrected, and a correction ke
 A place is one thing the entry can touch: a file on a machine, a file in a repository, a CI configuration, a key in a
 settings file.
 
-The id is lowercase and hyphenated, and no other upgrade file of the project uses it. It never changes, because the
-software names it when it refuses what the break replaced.
+The id is `<project>-<part>-<break>-<n>`, in lowercase letters, digits and hyphens: the project, the part the break
+affects, the break in a word or two, and the next number in the project's upgrade files. `agent-upgrades.mjs id <part>
+<break>` prints it. No other upgrade file of the project uses it. It is a reference for pointing at the entry and can
+change, so software that refuses what the break replaced names the upgrade file and not the id.
 
 After `Change` has run on a place, `Detect` finds nothing there. An upgrade file applied twice changes nothing the
 second time.

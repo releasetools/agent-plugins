@@ -264,6 +264,69 @@ describe("the check command", () => {
   });
 });
 
+describe("the id command", () => {
+  const project = (name) => {
+    const dir = path.join(scratch(), name);
+    fs.mkdirSync(path.join(dir, ".releasetools/mind-the-diff"), {
+      recursive: true,
+    });
+    return dir;
+  };
+
+  it("starts a project with no upgrade files at 1", () => {
+    const dir = path.join(scratch(), "acme");
+    fs.mkdirSync(dir);
+
+    const result = run(["id", "store", "format-refused"], dir);
+
+    expect(result.code).toBe(0);
+    expect(result.json).toEqual({ id: "acme-store-format-refused-1" });
+  });
+
+  it("numbers one above the highest number that ends an id in any file", () => {
+    const dir = project("acme");
+    const files = path.join(dir, ".releasetools/mind-the-diff");
+    fs.writeFileSync(
+      path.join(files, "1.0.0.md"),
+      `# 1.0.0\n\n${ENTRY("acme-cli-flag-gone-12")}\n${ENTRY("old-style")}`,
+    );
+    fs.writeFileSync(
+      path.join(files, "unreleased.md"),
+      `# Unreleased\n\n${ENTRY("acme-store-v2-3")}`,
+    );
+
+    expect(run(["id", "config", "key-removed"], dir).json.id).toBe(
+      "acme-config-key-removed-13",
+    );
+  });
+
+  it("takes the project's name from --path", () => {
+    const root = scratch();
+    fs.mkdirSync(path.join(root, "plugins/release"), { recursive: true });
+
+    const result = run(
+      ["id", "toolfile", "tag-by", "--path", "plugins/release"],
+      root,
+    );
+
+    expect(result.json.id).toBe("release-toolfile-tag-by-1");
+  });
+
+  it("writes words in lowercase with hyphens", () => {
+    const dir = path.join(scratch(), "My_Tool");
+    fs.mkdirSync(dir);
+
+    expect(run(["id", "Vault Format", "v1  refused!"], dir).json.id).toBe(
+      "my-tool-vault-format-v1-refused-1",
+    );
+  });
+
+  it("needs a part and a break", () => {
+    expect(run(["id", "store"]).code).toBe(2);
+    expect(run(["id", "store", "!!"]).code).toBe(2);
+  });
+});
+
 describe("the rename command", () => {
   function project(root, at = "") {
     const dir = path.join(root, at, ".releasetools/mind-the-diff");
@@ -450,7 +513,9 @@ describe("the release plugin's own upgrade files", () => {
     );
     const parsed = parseUpgradeFile(fs.readFileSync(file, "utf8"));
     expect(problemsIn("0.13.0.md", parsed)).toEqual([]);
-    expect(parsed.entries.map((entry) => entry.id)).toEqual(["release-tag-by"]);
+    expect(parsed.entries.map((entry) => entry.id)).toEqual([
+      "release-toolfile-tag-by-1",
+    ]);
   });
 });
 
@@ -486,6 +551,10 @@ describe("what the skills tell an agent", () => {
     )[1];
 
     expect(perChange).toMatch(/add (that|the) line/);
+  });
+
+  it("write takes each new entry's id from the helper", () => {
+    expect(skill("write")).toMatch(/node "<upgrades>" id <part> <break>/);
   });
 
   it("the author's guide shows the shape of a notice", () => {
