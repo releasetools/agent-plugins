@@ -5,6 +5,14 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.17.1 - 2026-12-22
+
+### Changed
+
+`bin/agent-upgrades.mjs` reads upgrade files with `bin/upgrade-file.cjs`, the upgrade-file module of `@releasetools/config` 0.11.0, copied byte for byte. The `mind-the-diff-guard` action reads them with the same module, so the plugin and the guard report the same problems for a file. A heading line of any length is read in linear time.
+
+A change to an upgrade file alone does not count as a change to its project, so `/release:write` asks for no note and no version for it.
+
 ## 0.17.0 - 2026-12-22
 
 ### Added

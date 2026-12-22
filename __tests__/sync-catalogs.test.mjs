@@ -50,6 +50,22 @@ describe("syncCatalogs", () => {
     }
   });
 
+  it("ships the pinned upgrade-file reader with release", () => {
+    const root = build(["release", {}]);
+    const relative = "plugins/release/bin/upgrade-file.cjs";
+    fs.mkdirSync(path.join(root, path.dirname(relative)), { recursive: true });
+    fs.writeFileSync(path.join(root, relative), "stale reader\n");
+    const published = createRequire(import.meta.url).resolve(
+      "@releasetools/config/upgrade-file",
+    );
+
+    expect(syncCatalogs({ root, check: true }).changed).toContain(relative);
+    expect(syncCatalogs({ root }).errors).toEqual([]);
+    expect(fs.readFileSync(path.join(root, relative), "utf8")).toBe(
+      fs.readFileSync(published, "utf8"),
+    );
+  });
+
   it("ships the pinned config reader with release without a runtime install", () => {
     const root = build(["release", {}]);
     const relative = "plugins/release/bin/releasetools-config.cjs";

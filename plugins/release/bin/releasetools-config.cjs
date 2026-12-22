@@ -21,7 +21,7 @@ const CONFIG_FILE = '.releasetools.yaml';
 const MISSPELLED = '.releasetools.yml';
 
 /** Edits that are a release writing itself down rather than a change. */
-const IGNORED = ['CHANGELOG.md', 'README.md', 'LICENSE'];
+const IGNORED = ['CHANGELOG.md', 'README.md', 'LICENSE', '.releasetools/mind-the-diff/**'];
 
 /**
  * What a tool says when the repository has declared nothing.
