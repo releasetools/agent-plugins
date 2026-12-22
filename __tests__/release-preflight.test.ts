@@ -22,10 +22,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * `/release:preflight` writes permission rules into a Claude Code settings
- * file, which changes what runs without asking. These hold it to writing only
- * what a release runs, never to starting on its own, and to merging rather
- * than replacing what the file already says.
+ * Preflight shows the release rules before writing them and preserves the
+ * user's other permissions.
  */
 
 const PREFLIGHT = path.resolve(
@@ -36,6 +34,7 @@ const PREFLIGHT = path.resolve(
   "skills",
   "preflight",
 );
+const CODEX = path.join(PREFLIGHT, "codex.mjs");
 const RULES = path.join(PREFLIGHT, "rules.json");
 const SKILL = fs.readFileSync(path.join(PREFLIGHT, "SKILL.md"), "utf8");
 const RELEASE = fs.readFileSync(
@@ -179,4 +178,106 @@ it("prepares publisher rules for the installed helper and exact subcommand", () 
       ', decision="allow")\n' +
       'prefix_rule(pattern=["gw","push","--tag"], decision="allow")',
   );
+});
+
+describe("Codex release rules", () => {
+  let cwd: string;
+  let home: string;
+  let target: string;
+  beforeEach(() => {
+    cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "preflight-")));
+    home = path.join(cwd, "codex home");
+    target = path.join(home, "rules/release.rules");
+    // The test job runs before the Codex CLI is installed.
+    fs.writeFileSync(
+      path.join(cwd, "codex"),
+      `#!/bin/sh
+set -eu
+test "$1 $2 $3" = "execpolicy check --rules"
+grep -q 'publish.*--commit' "$4"
+grep -q 'gw.*push.*--tag' "$4"
+echo "$*" >> checks
+if grep -q 'forbidden' "$4"; then
+  echo '{"decision":"forbidden"}'
+else
+  echo '{"decision":"allow"}'
+fi
+`,
+      { mode: 0o700 },
+    );
+  });
+  afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
+
+  function run(...args: string[]) {
+    return spawnSync(args[0], args.slice(1), {
+      cwd,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CODEX_HOME: home,
+        PATH: cwd + path.delimiter + process.env.PATH,
+      },
+    });
+  }
+  function preview(scope = "user") {
+    const r = run(process.execPath, CODEX, scope);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    return JSON.parse(r.stdout);
+  }
+
+  it("can finish in a separate terminal and validates the installed file", () => {
+    const plan = preview();
+    expect(plan.target).toBe(target);
+    expect(plan.missing).toHaveLength(2);
+    expect(fs.existsSync(target)).toBe(false);
+    expect(run("sh", "-c", plan.install).status).toBe(0);
+    expect(fs.readFileSync(target, "utf8")).toBe(
+      plan.missing.join("\n") + "\n",
+    );
+    const checks = fs.readFileSync(path.join(cwd, "checks"), "utf8");
+    expect(checks).toContain(target + " -- node ");
+    expect(checks).toContain(target + " -- gw push --tag v1.2.3");
+    expect(preview()).toEqual({ target, missing: [] });
+  });
+
+  it("adds only the missing project rule and preserves existing text", () => {
+    expect(run("git", "init", "-q").status).toBe(0);
+    const project = path.join(cwd, ".codex/rules/release.rules");
+    const [publisher, push] = preview("project").missing;
+    fs.mkdirSync(path.dirname(project), { recursive: true });
+    const held = "# keep this\n" + push;
+    fs.writeFileSync(project, held);
+    const plan = preview("project");
+    expect(plan).toMatchObject({ target: project, missing: [publisher] });
+    expect(run("sh", "-c", plan.install).status).toBe(0);
+    expect(fs.readFileSync(project, "utf8")).toBe(
+      held + "\n" + publisher + "\n",
+    );
+    expect(fs.existsSync(target)).toBe(false);
+  });
+
+  it("refuses a stale review and leaves a stricter decision in place", () => {
+    const plan = preview();
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, "# someone edited this");
+    expect(run("sh", "-c", plan.install).status).toBe(1);
+    expect(fs.readFileSync(target, "utf8")).toBe("# someone edited this");
+    const deny = 'prefix_rule(pattern=["gw"], decision="forbidden")\n';
+    fs.writeFileSync(target, deny);
+    const result = run(process.execPath, CODEX, "user");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("forbidden");
+    expect(fs.readFileSync(target, "utf8")).toBe(deny);
+  });
+
+  it("refuses a redirected rules directory after review", () => {
+    const plan = preview();
+    fs.mkdirSync(home);
+    fs.symlinkSync(cwd, path.dirname(target), "dir");
+    const result = run("sh", "-c", plan.install);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("symbolic link");
+    expect(fs.existsSync(path.join(cwd, "release.rules"))).toBe(false);
+  });
 });

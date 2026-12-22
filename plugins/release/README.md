@@ -78,9 +78,30 @@ adds [the rules that let it through](skills/preflight/rules.json) to
 `~/.claude/settings.json`, and `/release:preflight project` to the
 repository's `.claude/settings.json`, which reaches every machine that clones
 it once committed. It shows every missing line and asks first.
-In Codex, `$release:preflight` prepares a rule for `gw push --tag` and one
-scoped to the installed helper's absolute path and its `publish --commit` command. Supply the confirmed target repository as the final `--repository URL` argument. Reinstall the
-rule when a plugin upgrade changes that path.
+
+### Codex
+
+Run `$release:preflight user` to configure the projects that share your
+Codex home. Run `$release:preflight project` for one trusted checkout.
+
+| Scope     | Rules file                                        |
+| --------- | ------------------------------------------------- |
+| `user`    | `${CODEX_HOME:-$HOME/.codex}/rules/release.rules` |
+| `project` | `.codex/rules/release.rules` at the checkout root |
+
+Preflight shows the file and asks before adding missing rules. They allow
+`gw push --tag` and the installed helper's `publish --commit` command.
+Pass the confirmed target repository as the final `--repository URL`
+argument to the publisher. Run preflight again after an upgrade changes
+the helper's path.
+
+Codex checks permission to write the file separately. If that check blocks
+the write or times out, run the command preflight prints in your terminal.
+Use the same checkout and Codex home. The command checks the reviewed
+changes again before it writes. If the file changed, rerun preflight.
+
+Restart Codex to load the [rules](https://developers.openai.com/codex/rules).
+Stricter rules still apply.
 
 ## What it needs
 

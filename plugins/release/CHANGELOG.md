@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.17.2 - 2026-12-22
+
+### Fixed
+
+If Codex blocks the rules file write or approval times out, `$release:preflight` gives you a command to run in your terminal. The command checks the file against the changes you reviewed and verifies both rules after installation.
+
 ## 0.17.1 - 2026-12-22
 
 ### Changed

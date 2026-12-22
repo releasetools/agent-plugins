@@ -1,6 +1,6 @@
 {
   "name": "release",
-  "version": "0.17.1",
+  "version": "0.17.2",
   "description": "Write release notes, prepare changelogs, and cut releases through publication",
   "author": {
     "name": "ReleaseTools",
