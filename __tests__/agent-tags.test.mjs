@@ -973,3 +973,22 @@ test("publish and impact follow the user's approval, not the repository's settin
   expect(call("publish", "--commit", sha).tags[0].state).toBe("published");
   expect(call("impact", "--base", sha, "--commit", sha).approved).toBe(true);
 });
+
+test("the commit that removes .toolfile is released, and its parent is not", () => {
+  setupRelease();
+  const toolfile = path.join(cwd, ".toolfile");
+  writeFileSync(toolfile, '[releasetools]\nrelease_tag_by = "user"\n');
+  const before = bump("1.0.0");
+  rmSync(toolfile);
+  const sha = bump("1.1.0");
+  expect(call("impact", "--base", before, "--commit", sha)).toMatchObject({
+    policy: "user",
+    changesVersion: true,
+  });
+  expect(() => call("publish", "--commit", before)).toThrow(
+    /Move release_tag_by from \.toolfile/,
+  );
+  expect(call("publish", "--commit", sha).tags).toMatchObject([
+    { tag: "v1.1.0", state: "published" },
+  ]);
+});

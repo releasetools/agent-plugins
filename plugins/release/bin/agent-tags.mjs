@@ -30,12 +30,14 @@ function fileAt(commit, file) {
     throw Error("Expected a regular file at " + file);
   return git("cat-file", "blob", commit + ":" + file);
 }
-function declaration(commit) {
+function settings(commit) {
   const text = fileAt(commit, config.CONFIG_FILE);
   if (text === null && fileAt(commit, config.MISSPELLED) !== null)
     throw Error("Rename " + config.MISSPELLED + " to " + config.CONFIG_FILE);
-  const declared =
-    text === null ? null : config.settingsFrom(text, config.CONFIG_FILE);
+  return text === null ? null : config.settingsFrom(text, config.CONFIG_FILE);
+}
+function declaration(commit) {
+  const declared = settings(commit);
   const toolfile = fileAt(commit, ".toolfile");
   if (toolfile !== null && /^\s*\[\s*releasetools\s*\]/mu.test(toolfile))
     throw Error(
@@ -214,7 +216,8 @@ function firstParent(commit) {
 }
 function transitions(commit, declared, parent = firstParent(commit)) {
   const result = [];
-  const before = projects(parent ? declaration(parent) : null);
+  // The parent of the commit that removes .toolfile still has it, so only its projects are read.
+  const before = projects(parent ? settings(parent) : null);
   const after = projects(declared);
   for (const [project, group] of after) {
     const { version, manifests } = manifest(commit, project, group);
