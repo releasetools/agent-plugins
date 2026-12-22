@@ -5,6 +5,16 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.17.0 - 2026-12-22
+
+### Added
+
+`bin/agent-upgrades.mjs id <part> <break>` prints the id for a new upgrade entry, `<project>-<part>-<break>-<n>`: the project's directory name, the part the break affects, the break in a word or two, and a number one above the highest that ends an id in the project's upgrade files. `/release:write` takes each new entry's id from it.
+
+### Changed
+
+An entry's id is a reference and may change, as the format now says. [Upgrade files](references/upgrade-files.md) no longer tells software to name the id when it refuses old input: a refusal names the upgrade file. The plugin's own entry `release-tag-by` is now `release-toolfile-tag-by-1`.
+
 ## 0.16.0 - 2026-12-22
 
 ### Added

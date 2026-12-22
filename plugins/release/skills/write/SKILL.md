@@ -103,6 +103,16 @@ draft one entry for the break from the diff. Where the break changes what the
 software gives back and a call to it is written as before, the entry is a
 notice, as that page says.
 
+Take the entry's id from the helper, with the part the break affects and the
+break in a word or two, such as `config` and `key-removed`:
+
+```bash
+node "<upgrades>" id <part> <break> --path <project path>
+```
+
+Its output names the `id`. The author may change it later: it is a reference,
+and nothing depends on its value.
+
 Each project in step 1's output names its `upgradeFile`. Add the entry at the
 end of that file with the Edit tool, or create the file with the Write tool.
 A new file opens with `# <version>`, or with `# Unreleased` when it is

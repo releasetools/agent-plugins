@@ -25,9 +25,9 @@ const config = createRequire(import.meta.url)("./releasetools-config.cjs");
 /**
  * The deterministic half of the mind-the-diff convention.
  *
- * What an entry says is the author's. Two steps have one right answer, so
+ * What an entry says is the author's. Three steps have one right answer, so
  * they are here: whether an upgrade file has the shape the format asks for,
- * and the name the unreleased file takes at a release.
+ * the name the unreleased file takes at a release, and a new entry's id.
  *
  * https://github.com/releasetools/conventions/blob/main/FORMAT.md#upgrade-files
  */
@@ -252,6 +252,41 @@ function commandCheck(files, { cwd, stdout }) {
   return problems.length === 0 ? EXIT_OK : EXIT_ERROR;
 }
 
+/** Lowercase letters and digits, hyphens between them. */
+const slug = (text) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+/**
+ * A new entry's id, `<project>-<part>-<break>-<n>`. The number is one above
+ * the highest that ends an id in the project's upgrade files.
+ */
+function commandId(part, change, { project, stdout }) {
+  const words = [path.basename(project), part, change].map(slug);
+  if (words.includes("")) {
+    throw new HelperError(
+      "'id' needs a part and a break, in letters or digits",
+      EXIT_USAGE,
+    );
+  }
+  const dir = path.join(project, UPGRADE_DIR);
+  const files = fs.existsSync(dir)
+    ? fs.readdirSync(dir).filter((name) => name.endsWith(".md"))
+    : [];
+  const numbers = files.flatMap((name) =>
+    parseUpgradeFile(fs.readFileSync(path.join(dir, name), "utf8")).entries.map(
+      (entry) => Number(/-(\d+)$/.exec(entry.id)?.[1] ?? 0),
+    ),
+  );
+  write(
+    stdout,
+    JSON.stringify({ id: `${words.join("-")}-${Math.max(0, ...numbers) + 1}` }),
+  );
+  return EXIT_OK;
+}
+
 /** Orders two versions as Semantic Versioning does: below zero, zero or above. */
 const order = (one, other) =>
   config.compareVersions(config.parseVersion(one), config.parseVersion(other));
@@ -344,7 +379,12 @@ export function usage(invocation = "agent-upgrades.mjs") {
   rename <version>  At a release, rename ${UNRELEASED} to <version>.md and set
                     its title. Does nothing where there is no ${UNRELEASED}.
 
-  --path <dir>      The project's directory, for 'rename'. Default: this one.
+  id <part> <break> Print the id for a new entry: the project's name, the part
+                    the break affects, the break in a word or two, and the
+                    next number in the project's upgrade files.
+
+  --path <dir>      The project's directory, for 'rename' and 'id'. Default:
+                    this one.
   --after <version> The release before this one, for 'rename'. A file named for
                     a version between the two is renamed as well.
 
@@ -400,6 +440,11 @@ export function main(argv, options = {}) {
           throw new HelperError("'rename' needs a version", EXIT_USAGE);
         }
         return commandRename(rest[0], shared);
+      case "id":
+        if (rest.length !== 2) {
+          throw new HelperError("'id' needs a part and a break", EXIT_USAGE);
+        }
+        return commandId(rest[0], rest[1], shared);
       default:
         throw new HelperError(`unknown command '${command}'`, EXIT_USAGE);
     }

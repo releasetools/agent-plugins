@@ -287,11 +287,12 @@ as rules 19 to 26 of
 say: before somebody takes a release, to report what it breaks for them, and
 after one broke something, to heal it.
 
-`bin/agent-upgrades.mjs` does the two steps that have one right answer:
+`bin/agent-upgrades.mjs` does the three steps that have one right answer:
 
 ```shell
 node bin/agent-upgrades.mjs check .releasetools/mind-the-diff/*.md
 node bin/agent-upgrades.mjs rename 1.3.0 --after 1.2.0 --path plugins/docket
+node bin/agent-upgrades.mjs id config key-removed --path plugins/docket
 ```
 
 | Command  | What it prints                                                                                  | Exit                                                     |
