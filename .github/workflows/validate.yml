@@ -7,6 +7,9 @@ name: Validate
 
 on:
   pull_request:
+    # The guards read the title, the description and the labels from the
+    # event, so a changed title or a new skip label gets a run.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [main]
   # The plugin drives a CLI released from another repository on its own
