@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.19.1 - 2026-12-22
+
+### Fixed
+
+`impact`, `plan` and `publish` accept the commit that removes `[releasetools]` from `.toolfile`. In 0.19.0 they refused it, because the commit before it still held the table.
+
 ## 0.19.0 - 2026-12-22
 
 ### Changed
