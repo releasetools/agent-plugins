@@ -59,6 +59,34 @@ software names it when it refuses what the break replaced.
 After `Change` has run on a place, `Detect` finds nothing there. An upgrade file applied twice changes nothing the
 second time.
 
+## A notice, for a break that no check can find again
+
+Some breaks change what the software gives back, such as its output or an exit code, while a call to it is written as
+before. A caller that was corrected then reads like one that was not, so no `Detect` can find nothing afterwards.
+Write such a break as a notice:
+
+```markdown
+## <id>
+
+<What changed, for somebody who runs the software.>
+
+### Where
+
+<The places that call the software, and which of them somebody else also reads.>
+
+### Detect
+
+<A search that lists the callers. It changes nothing, and it lists a caller before and after the caller is corrected.>
+
+### Review
+
+<What to look at in each caller, and what a correct one does. Quote what the software gave back before and gives back now.>
+```
+
+A notice has no `Change`, `Verify` or `Ask first`. A reader shows each caller as a place to review, alters one only
+when the person asks, and lists the same callers on its next run. Wherever a `Detect` that goes quiet can be written,
+write an entry with `Change` and `Verify` instead.
+
 ## When `Ask first` is required
 
 The section sits between `Detect` and `Change`. An entry carries it in three cases:

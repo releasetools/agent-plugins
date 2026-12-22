@@ -2,6 +2,12 @@
 
 Newest release first. Each says what changed, and the choices behind it.
 
+## 0.2.0 - 2026-12-22
+
+### Added
+
+The three skills read notices. A notice is an entry for a break that changes only what a tool gives back, such as its output or an exit code, and it has `Review` where another entry has `Change` and `Verify`. The skills list the places a notice finds as places to review, alter one only when the user asks, and say that the same places are listed on the next run. Release 0.1.0 skipped a notice as malformed.
+
 ## 0.1.0 - 2026-12-20
 
 ### Added

@@ -51,6 +51,9 @@ function run(argv, cwd = scratch()) {
   return { code, err, out, json: out ? JSON.parse(out) : null };
 }
 
+const NOTICE = (id) =>
+  `## ${id}\n\nWhat changed.\n\n### Where\n\nx\n\n### Detect\n\nx\n\n### Review\n\nx\n`;
+
 const ENTRY = (id) =>
   `## ${id}\n\nWhat changed.\n\n### Where\n\nx\n\n### Detect\n\nx\n\n### Change\n\nx\n\n### Verify\n\nx\n`;
 
@@ -159,6 +162,40 @@ describe("an upgrade file's shape", () => {
     expect(problemsIn(name, parseUpgradeFile(text)).join("\n")).toMatch(
       expected,
     );
+  });
+
+  it("reads a notice as sound", () => {
+    const text = `# 1.0.0\n\n${NOTICE("a")}\n${ENTRY("b")}`;
+    expect(problemsIn("1.0.0.md", parseUpgradeFile(text))).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a notice that carries Change",
+      `${NOTICE("a")}\n### Change\n\nx\n`,
+      /a: a notice carries Where, Detect and Review.*Change/,
+    ],
+    [
+      "a notice that carries Ask first",
+      "## a\n\nx\n\n### Where\n\n### Detect\n\n### Ask first\n\n### Review\n",
+      /a: a notice carries Where, Detect and Review.*Ask first/,
+    ],
+    [
+      "a notice with no Detect",
+      "## a\n\nx\n\n### Where\n\n### Review\n",
+      /a: lacks the section Detect/,
+    ],
+    [
+      "a notice with its sections out of order",
+      "## a\n\nx\n\n### Where\n\n### Review\n\n### Detect\n",
+      /a: the sections Where, Detect, Review are out of order/,
+    ],
+  ])("reports %s", (_, entry, expected) => {
+    const problems = problemsIn(
+      "1.0.0.md",
+      parseUpgradeFile(`# 1.0.0\n\n${entry}`),
+    );
+    expect(problems.join("\n")).toMatch(expected);
   });
 
   it("allows a section the format does not name", () => {
@@ -449,6 +486,19 @@ describe("what the skills tell an agent", () => {
     )[1];
 
     expect(perChange).toMatch(/add (that|the) line/);
+  });
+
+  it("the author's guide shows the shape of a notice", () => {
+    const guide = fs.readFileSync(
+      new URL(
+        "../plugins/release/references/upgrade-files.md",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+
+    expect(guide).toMatch(/### Review/);
+    expect(guide).toMatch(/no `Change`, `Verify` or `Ask first`/);
   });
 
   it("write leaves an upgrade entry that is already there alone", () => {

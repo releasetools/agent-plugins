@@ -48,6 +48,14 @@ const UNRELEASED_TITLE = "Unreleased";
 const SECTIONS = ["Where", "Detect", "Change", "Verify"];
 const ASK_FIRST = "Ask first";
 
+/**
+ * A notice is an entry for a break that no check can find again once it is
+ * dealt with. `Review` marks one, and takes the place of `Change` and `Verify`.
+ */
+const REVIEW = "Review";
+const NOTICE_SECTIONS = ["Where", "Detect", REVIEW];
+const NOT_IN_A_NOTICE = ["Change", "Verify", ASK_FIRST];
+
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** A semantic version: the core, a pre-release, then ignored build metadata. */
@@ -169,12 +177,23 @@ export function problemsIn(name, { title, entries }) {
       say("has no first paragraph that says what changed");
     }
 
-    const at = SECTIONS.map((section) => sections.indexOf(section));
-    const missing = SECTIONS.filter((_, index) => at[index] === -1);
+    const notice = sections.includes(REVIEW);
+    const required = notice ? NOTICE_SECTIONS : SECTIONS;
+    const at = required.map((section) => sections.indexOf(section));
+    const missing = required.filter((_, index) => at[index] === -1);
     if (missing.length > 0) {
       say(`lacks the section ${missing.join(", ")}`);
     } else if (at.some((index, place) => place > 0 && index < at[place - 1])) {
-      say(`the sections ${SECTIONS.join(", ")} are out of order`);
+      say(`the sections ${required.join(", ")} are out of order`);
+    }
+    if (notice) {
+      const extra = NOT_IN_A_NOTICE.filter((name) => sections.includes(name));
+      if (extra.length > 0) {
+        say(
+          `a notice carries Where, Detect and Review, and has ${extra.join(", ")}`,
+        );
+      }
+      continue;
     }
     const ask = sections.indexOf(ASK_FIRST);
     const [, detect, change] = at;

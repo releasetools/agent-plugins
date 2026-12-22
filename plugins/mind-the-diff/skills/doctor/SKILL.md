@@ -65,6 +65,7 @@ failure the user saw".
 | What step 4 found                                         | What to do                                                                                       |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | An entry explains the failure                             | Lead the plan with that entry, and go on                                                         |
+| A notice explains the failure                             | Say what its `Review` says about the place that failed, and ask whether to correct that place    |
 | No entry explains it, and `Detect` found other places     | Say that no entry explains the failure, show the plan for those places, and ask whether to go on |
 | No entry explains it, and `Detect` found nothing          | Say that the project's upgrade files do not cover the failure, and stop                          |
 | The project publishes no upgrade files, as step 3 reports | Say so, and stop                                                                                 |

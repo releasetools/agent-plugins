@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.16.0 - 2026-12-22
+
+### Added
+
+An upgrade file can hold a notice, an entry for a break that changes what the software gives back while a call to it is written as before. `bin/agent-upgrades.mjs check` accepts an entry with `Where`, `Detect` and `Review`, and reports a notice that also carries `Change`, `Verify` or `Ask first`. [Upgrade files](references/upgrade-files.md) shows the shape, and `/release:write` writes a notice where no `Detect` can go quiet after the change.
+
 ## 0.15.0 - 2026-12-20
 
 ### Added
