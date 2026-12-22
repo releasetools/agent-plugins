@@ -5,6 +5,16 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.18.0 - 2026-12-22
+
+### Changed
+
+The marketplace no longer offers the mind-the-diff plugin. Remove its install step and paste the tool’s upgrade prompt into your coding agent.
+
+`/release:write` adds `.releasetools/mind-the-diff/README.md` with the first upgrade entry in each project. It preserves project notes and adds the prompt only once. To opt out, list `mind-the-diff` under `conventions.except` in `.releasetools.yaml`.
+
+To upgrade, follow [the upgrade file](https://github.com/releasetools/agent-plugins/blob/main/plugins/release/.releasetools/mind-the-diff/0.18.0.md).
+
 ## 0.17.2 - 2026-12-22
 
 ### Fixed

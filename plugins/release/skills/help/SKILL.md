@@ -23,8 +23,8 @@ each entry the way their client invokes it: `/release:release` in Claude Code,
   runs only when called by name
 - `/release:write [--pr <number>]` - write this change's release note into
   the pull request's description and each affected project's changelog. A
-  change marked breaking also gets its upgrade entry, in the project's
-  `.releasetools/mind-the-diff/`
+  project that follows `mind-the-diff` gets an upgrade entry for each
+  breaking change. The first entry adds a README in the same directory.
 - `/release:propose` - decide whether this checkout can be released now:
   it stops unless the repository's toolfile sets `[release] auto = true`,
   then checks the changes since the last tag, the version they imply and CI,

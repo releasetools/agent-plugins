@@ -84,8 +84,12 @@ function checked(cwd, file) {
   return { file, ...parsed, problems: problemsIn(file, parsed) };
 }
 
+const isGuide = (file) => path.basename(file) === "README.md";
+
 function commandCheck(files, { cwd, stdout }) {
-  const read = files.map((file) => checked(cwd, file));
+  const read = files
+    .filter((file) => !isGuide(file))
+    .map((file) => checked(cwd, file));
   const problems = read.flatMap(({ file, problems: own }) =>
     own.map((problem) => `${file}: ${problem}`),
   );
@@ -132,7 +136,9 @@ function commandId(part, change, { project, stdout }) {
   }
   const dir = path.join(project, UPGRADE_DIR);
   const files = fs.existsSync(dir)
-    ? fs.readdirSync(dir).filter((name) => name.endsWith(".md"))
+    ? fs
+        .readdirSync(dir)
+        .filter((name) => name.endsWith(".md") && !isGuide(name))
     : [];
   const numbers = files.flatMap((name) =>
     parseUpgradeFile(fs.readFileSync(path.join(dir, name), "utf8")).entries.map(

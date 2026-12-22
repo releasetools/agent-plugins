@@ -1211,6 +1211,95 @@ describe("which upgrade file a breaking change writes to", () => {
     );
   });
 
+  const note = ["note", "--base", "main", "--stdin"];
+  const entry = fs.readFileSync(
+    new URL("./mind-the-diff/unreleased.md", import.meta.url),
+    "utf8",
+  );
+
+  it.each([true, false])(
+    "creates the guide only after an upgrade entry exists (released: %s)",
+    (released) => {
+      const { root, out } = breaking(ONE, released);
+      const file = out.projects[0].upgradeFile;
+      const dir = path.dirname(file);
+      const readme = path.join(dir, "README.md");
+      json(root, note, "Use the new flag.");
+      expect(fs.existsSync(dir)).toBe(false);
+      fs.mkdirSync(dir, { recursive: true });
+      const title = released ? "# Unreleased" : "# 1.2.0";
+      fs.writeFileSync(file, title + "\n");
+      json(root, note, "Use the new flag.");
+      expect(fs.existsSync(readme)).toBe(false);
+      fs.writeFileSync(file, entry.replace("# Unreleased", title));
+      expect(json(root, note, "Use the new flag.").guides).toEqual([readme]);
+      const guide = fs.readFileSync(readme, "utf8");
+      expect(guide).toContain("<!-- BEGIN:mind-the-diff -->");
+      expect(guide).toContain("<!-- END:mind-the-diff -->");
+      fs.appendFileSync(readme, "\nOwner notes.\n");
+      expect(json(root, note, "Use the new flag.").guides).toEqual([]);
+      expect(fs.readFileSync(readme, "utf8")).toBe(guide + "\nOwner notes.\n");
+    },
+  );
+
+  it("respects the repository's mind-the-diff exception", () => {
+    const { root, out } = breaking(
+      ONE + "conventions:\n  except: [mind-the-diff]\n",
+      true,
+    );
+    expect(out.projects[0].upgradeFile).toBeNull();
+    expect(out.projects[0].upgradeFileWhy).toContain("mind-the-diff");
+    const dir = path.join(root, ".releasetools/mind-the-diff");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "unreleased.md"), entry);
+    json(root, note, "Use the new flag.");
+    expect(fs.existsSync(path.join(dir, "README.md"))).toBe(false);
+  });
+
+  it("refuses to write the guide through a README symlink", () => {
+    const { root, out } = breaking(ONE, true);
+    const file = out.projects[0].upgradeFile;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, entry);
+    const target = path.join(root, "README.md");
+    fs.writeFileSync(target, "# Project\n");
+    fs.symlinkSync(target, path.join(path.dirname(file), "README.md"));
+    const result = run(root, note, "Use the new flag.");
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("refusing to append");
+    expect(fs.readFileSync(target, "utf8")).toBe("# Project\n");
+  });
+
+  it("adds the prompt once beside an entry in the selected project, preserving project notes", () => {
+    const root = repository();
+    declare(
+      root,
+      'projects:\n  - path: [one, two]\n    manifest: package.json\n    tag: "{project}/v{version}"\n',
+    );
+    commit(root, "feat: start both projects", {
+      "one/package.json": '{"version":"1.2.0"}\n',
+      "two/package.json": '{"version":"1.2.0"}\n',
+      "one/.releasetools/mind-the-diff/README.md": "# Local notes\n",
+    });
+    git(root, ["switch", "--quiet", "--create", "work"]);
+    const dir = ".releasetools/mind-the-diff";
+    commit(root, "feat!: drop the flag", {
+      [`one/${dir}/1.2.0.md`]: entry.replace("# Unreleased", "# 1.2.0"),
+      [`two/${dir}/1.2.0.md`]: entry.replace("# Unreleased", "# 1.2.0"),
+    });
+    const args = [...note, "--path", "one"];
+    json(root, args, "Use the new flag.");
+    json(root, args, "Use the new flag.");
+    const text = fs.readFileSync(
+      path.join(root, "one", dir, "README.md"),
+      "utf8",
+    );
+    expect(text.startsWith("# Local notes\n")).toBe(true);
+    expect(text.match(/<!-- BEGIN:mind-the-diff -->/g)).toHaveLength(1);
+    expect(fs.existsSync(path.join(root, "two", dir, "README.md"))).toBe(false);
+    expect(fs.existsSync(path.join(root, dir))).toBe(false);
+  });
+
   it("names no file, and says to bump first, when the version is released and an entry per change is owed", () => {
     const { out } = breaking(`${ONE}    changelog: CHANGELOG.md\n`, true);
 

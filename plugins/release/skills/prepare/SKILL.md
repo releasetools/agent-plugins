@@ -124,7 +124,8 @@ skill and word each entry drafted from a `diff` row with it, as
 [the wording](../../references/release-notes.md#the-wording) says. Rows from
 a declared note stay as written.
 
-A release that carries a breaking change has an
+Skip the upgrade file steps if `.releasetools.yaml` lists `mind-the-diff`
+under `conventions.except`. Otherwise, a release with a breaking change has an
 [upgrade file](../../references/upgrade-files.md). Give the file that waits for
 this release its version before the body is final:
 
@@ -182,7 +183,8 @@ skill's, to run.
 Where `.releasetools.yaml` does not except `changelog-per-change`, every
 change wrote its own entry as it merged and the section is already there.
 Then this pass is an audit: read the section against the range and say what
-is missing, rather than writing it again. The rename in pass 3 still runs.
+is missing, rather than writing it again. Apply the same `mind-the-diff`
+exception as in pass 3 before renaming or linking an upgrade file.
 Where the version has an upgrade file and its section has no line linking the
 file, add that line at the end of the section in `CHANGELOG.md`, as pass 3
 words it, and say that you did.

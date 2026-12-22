@@ -22,7 +22,12 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { UNRELEASED, UPGRADE_DIR } from "./agent-upgrades.mjs";
+import {
+  UNRELEASED,
+  UPGRADE_DIR,
+  parseUpgradeFile,
+  problemsIn,
+} from "./agent-upgrades.mjs";
 
 /**
  * The deterministic half of drafting release notes.
@@ -1256,8 +1261,10 @@ function scope(shared) {
   const all = projectsIn(root, config);
   const part = requiredPart(changes);
   const entryPerChange = !config.except.includes("changelog-per-change");
+  const upgrades = !config.except.includes("mind-the-diff");
 
   const projects = all
+    .filter((project) => !shared.subtree || project.path === shared.subtree)
     .map((project) => {
       const changed = files.filter(
         (file) =>
@@ -1281,6 +1288,16 @@ function scope(shared) {
         released && part !== null && version !== null
           ? increment(version, part)
           : null;
+      const upgrade = upgrades
+        ? upgradeFileFor(
+            path.join(root, project.path, UPGRADE_DIR),
+            { version, unreadable, released, asksFor },
+            entryPerChange && project.changelog !== null,
+          )
+        : {
+            upgradeFile: null,
+            upgradeFileWhy: `${CONFIG_FILENAME} excepts mind-the-diff`,
+          };
       return {
         path: project.path,
         label: project.label,
@@ -1297,15 +1314,19 @@ function scope(shared) {
         // 48b: this never writes a manifest. It says what the types ask for,
         // and the version is somebody else's to move.
         asksFor,
-        ...upgradeFileFor(
-          path.join(root, project.path, UPGRADE_DIR),
-          { version, unreadable, released, asksFor },
-          entryPerChange && project.changelog !== null,
-        ),
+        ...upgrade,
         changed,
       };
-    })
-    .filter((project) => project.changed.length > 0);
+    });
+
+  // An upgrade file can need a guide even when the changelog ignores it.
+  const upgradeFiles = projects
+    .map((project) => project.upgradeFile)
+    .filter(
+      (file) =>
+        file &&
+        files.includes(path.relative(root, file).split(path.sep).join("/")),
+    );
 
   return {
     root,
@@ -1314,7 +1335,8 @@ function scope(shared) {
     forkPoint,
     range,
     changes,
-    projects,
+    projects: projects.filter((project) => project.changed.length > 0),
+    upgradeFiles,
     part,
     entryPerChange,
   };
@@ -1402,6 +1424,35 @@ function commandChange(shared) {
   return EXIT_OK;
 }
 
+/** Add the plugin's own guide once, keeping the project's text intact. */
+function ensureUpgradeGuide(file) {
+  if (!fs.existsSync(file)) return null;
+  if (fs.realpathSync(file) !== file) {
+    throw new HelperError(
+      `refusing to write an upgrade guide through a symlink: ${file}`,
+    );
+  }
+  const parsed = parseUpgradeFile(fs.readFileSync(file, "utf8"));
+  if (problemsIn(file, parsed).length) return null;
+
+  const guide = path.join(path.dirname(file), "README.md");
+  const existing = fs.lstatSync(guide, { throwIfNoEntry: false });
+  if (existing && (!existing.isFile() || existing.nlink > 1)) {
+    throw new HelperError(
+      `refusing to append to a linked or non-regular file: ${guide}`,
+    );
+  }
+  const before = existing ? fs.readFileSync(guide, "utf8") : "";
+  if (before.includes("<!-- BEGIN:mind-the-diff -->")) return null;
+  const template = fs.readFileSync(
+    new URL(`../${UPGRADE_DIR}/README.md`, import.meta.url),
+    "utf8",
+  );
+  const gap = before ? "\n\n" : "";
+  fs.appendFileSync(guide, gap + template, { flag: existing ? "a" : "wx" });
+  return guide;
+}
+
 function commandNote(shared) {
   const { cwd, stdout, stderr } = shared;
   const declaredProjects = readConfig(cwd);
@@ -1425,21 +1476,19 @@ function commandNote(shared) {
     : { declared: true, none: false, text: drafted, blocks: 1 };
 
   const found = scope(shared);
-  const { entryPerChange } = found;
-  const wanted = shared.subtree
-    ? found.projects.filter((project) => project.path === shared.subtree)
-    : found.projects;
-  if (shared.subtree && wanted.length === 0) {
+  const { entryPerChange, projects, upgradeFiles } = found;
+  if (shared.subtree && projects.length === 0 && upgradeFiles.length === 0) {
     throw new HelperError(
       `nothing changed under '${shared.subtree}'`,
       EXIT_USAGE,
     );
   }
 
+  const guides = upgradeFiles.map(ensureUpgradeGuide).filter(Boolean);
   const section = shared.section ?? sectionFor(found.changes);
   const wrote = [];
   const skipped = [];
-  for (const project of wanted) {
+  for (const project of projects) {
     const why = refuses(project, entryPerChange, note);
     if (why) {
       skipped.push({ project: project.label, why });
@@ -1474,7 +1523,7 @@ function commandNote(shared) {
   write(
     stdout,
     JSON.stringify(
-      { note, noteFile, section, wrote, skipped, pullRequest },
+      { note, noteFile, section, wrote, skipped, guides, pullRequest },
       null,
       2,
     ),
@@ -1667,7 +1716,8 @@ One change, before it is merged:
       Puts the note drafted in ${NOTE_FILENAME} where it survives: the
       release-note block in the pull request's description, and the entry in
       each changed project's changelog when the repository writes one per
-      change. It measures the branch as 'change' does, so give it the same
+      change. Adds the upgrade guide beside a new entry and reports its
+      path in guides. It measures the branch as 'change' does, so give it the same
       --base or --pr. --none declares that a reader can observe nothing.
       --stdin writes the note read from standard input to ${NOTE_FILENAME} first.
 

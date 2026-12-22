@@ -34,7 +34,7 @@
       "name": "release",
       "source": "./plugins/release",
       "description": "Write release notes, prepare changelogs, and cut releases through publication",
-      "version": "0.17.2",
+      "version": "0.18.0",
       "author": {
         "name": "ReleaseTools",
         "url": "https://github.com/releasetools"
@@ -70,25 +70,6 @@
         "dependabot",
         "security",
         "github"
-      ]
-    },
-    {
-      "name": "mind-the-diff",
-      "source": "./plugins/mind-the-diff",
-      "description": "Check what a new release of a tool breaks for you before you take it, and heal what one broke, from the upgrade files its project publishes",
-      "version": "0.2.0",
-      "author": {
-        "name": "ReleaseTools",
-        "url": "https://github.com/releasetools"
-      },
-      "homepage": "https://github.com/releasetools/agent-plugins/tree/main/plugins/mind-the-diff#readme",
-      "repository": "https://github.com/releasetools/agent-plugins",
-      "license": "Apache-2.0",
-      "keywords": [
-        "upgrade",
-        "breaking-changes",
-        "migration",
-        "releases"
       ]
     }
   ]

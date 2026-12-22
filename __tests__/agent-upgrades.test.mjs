@@ -205,6 +205,17 @@ describe("an upgrade file's shape", () => {
 });
 
 describe("the check command", () => {
+  it("skips the project README but checks other Markdown files", () => {
+    const dir = scratch();
+    fs.writeFileSync(path.join(dir, "README.md"), "# Fix an upgrade failure\n");
+    fs.writeFileSync(path.join(dir, "notes.md"), "# Notes\n");
+
+    const result = run(["check", "./README.md", "notes.md"], dir);
+
+    expect(result.code).toBe(1);
+    expect(result.json.files.map(({ file }) => file)).toEqual(["notes.md"]);
+  });
+
   it("passes sound files and lists their entries", () => {
     const dir = scratch();
     fs.writeFileSync(path.join(dir, "1.0.0.md"), `# 1.0.0\n\n${ENTRY("a")}`);
@@ -283,9 +294,13 @@ describe("the id command", () => {
     expect(result.json).toEqual({ id: "acme-store-format-refused-1" });
   });
 
-  it("numbers one above the highest number that ends an id in any file", () => {
+  it("counts ids in upgrade files and ignores examples in the README", () => {
     const dir = project("acme");
     const files = path.join(dir, ".releasetools/mind-the-diff");
+    fs.writeFileSync(
+      path.join(files, "README.md"),
+      "# Guide\n\n## example-99\n",
+    );
     fs.writeFileSync(
       path.join(files, "1.0.0.md"),
       `# 1.0.0\n\n${ENTRY("acme-cli-flag-gone-12")}\n${ENTRY("old-style")}`,
