@@ -1,5 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,8 +19,6 @@ const helper = fileURLToPath(
   new URL("../plugins/release/bin/agent-propose.mjs", import.meta.url),
 );
 
-// The helper runs as a child with its own HOME, so the toolfile it reads is
-// the test's and never the user's own ~/.toolfile.
 function run(cwd, { home = scratch(), bin = null } = {}) {
   const result = spawnSync(process.execPath, [helper, "check"], {
     cwd,
@@ -21,6 +26,7 @@ function run(cwd, { home = scratch(), bin = null } = {}) {
     env: {
       ...process.env,
       HOME: home,
+      CODEX_HOME: "",
       PATH: bin
         ? `${bin}${path.delimiter}${process.env.PATH}`
         : process.env.PATH,
@@ -39,6 +45,11 @@ function scratch() {
   dirs.push(dir);
   return dir;
 }
+function repo() {
+  const dir = scratch();
+  execFileSync("git", ["init", "-q", dir]);
+  return dir;
+}
 afterEach(() => {
   for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
@@ -47,21 +58,45 @@ afterEach(() => {
 
 const ok = { status: "completed", conclusion: "success" };
 
-describe("the toolfile setting", () => {
-  it("stops unless auto = true", () => {
-    const dir = scratch();
-    expect(run(dir).decision).toEqual({
-      releasable: false,
-      reasons: ["the toolfile does not set [release] auto = true"],
-    });
-    writeFileSync(path.join(dir, ".toolfile"), "[release]\nauto = false\n");
-    expect(run(dir).code).toBe(NOT_RELEASABLE);
+function approve(home, checkout, propose) {
+  const dir = path.join(home, ".claude");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, "release.json"),
+    JSON.stringify({ [realpathSync(checkout)]: { propose } }),
+  );
+}
+
+describe("the user's approval", () => {
+  it("stops without it, whatever the repository says", () => {
+    const dir = repo();
+    const home = scratch();
+    writeFileSync(path.join(dir, ".toolfile"), "[release]\nauto = true\n");
+    writeFileSync(
+      path.join(dir, ".releasetools.yaml"),
+      "release:\n  auto: true\n",
+    );
+    const { code, decision } = run(dir, { home });
+    expect(code).toBe(NOT_RELEASABLE);
+    expect(decision.reasons[0]).toContain('has not approved "propose"');
+    approve(home, dir, false);
+    expect(run(dir, { home }).code).toBe(NOT_RELEASABLE);
+  });
+
+  it("covers a subdirectory of the approved checkout", () => {
+    const dir = repo();
+    const home = scratch();
+    approve(home, dir, true);
+    mkdirSync(path.join(dir, "sub"));
+    // Past the approval, it fails on the missing remote.
+    expect(run(path.join(dir, "sub"), { home }).code).toBe(1);
   });
 
   it("refuses a value that is not a boolean", () => {
-    const dir = scratch();
-    writeFileSync(path.join(dir, ".toolfile"), '[release]\nauto = "yes"\n');
-    const { code, errors } = run(dir);
+    const dir = repo();
+    const home = scratch();
+    approve(home, dir, "yes");
+    const { code, errors } = run(dir, { home });
     expect(code).toBe(1);
     expect(errors).toContain("must be true or false");
   });
@@ -85,6 +120,7 @@ describe("ciState", () => {
 describe("check", () => {
   let checkout;
   let bin;
+  let home;
 
   // A remote and a clone of it, released at v0.2.0, with a stand-in gh that
   // names the repository and reports the given check runs.
@@ -106,7 +142,8 @@ describe("check", () => {
     }
     git(checkout, "push", "-q", "--tags", "origin", "main");
     git(checkout, "remote", "set-head", "origin", "main");
-    writeFileSync(path.join(checkout, ".toolfile"), "[release]\nauto = true\n");
+    home = scratch();
+    approve(home, checkout, true);
 
     bin = scratch();
     const gh = path.join(bin, "gh");
@@ -117,7 +154,7 @@ describe("check", () => {
     chmodSync(gh, 0o755);
   }
 
-  const decide = () => run(checkout, { bin });
+  const decide = () => run(checkout, { bin, home });
 
   it("proposes the next version when a change calls for one", () => {
     repository(["chore: tidy", "fix: a bug", "feat: a thing"]);
@@ -139,15 +176,13 @@ describe("check", () => {
     ]);
   });
 
-  it("stops before anything else without the toolfile setting", () => {
+  it("stops before anything else without the approval", () => {
     repository(["feat: a thing"]);
-    rmSync(path.join(checkout, ".toolfile"));
+    approve(home, checkout, false);
     const { code, decision } = decide();
     expect(code).toBe(NOT_RELEASABLE);
-    expect(decision).toEqual({
-      releasable: false,
-      reasons: ["the toolfile does not set [release] auto = true"],
-    });
+    expect(decision.reasons).toHaveLength(1);
+    expect(decision.reasons[0]).toContain('has not approved "propose"');
   });
 
   it("says why when nothing calls for a release, or CI failed", () => {

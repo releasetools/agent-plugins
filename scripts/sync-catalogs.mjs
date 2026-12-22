@@ -43,8 +43,7 @@ import { REPOSITORY_ROOT, validatePlugin } from "./validate-plugin.mjs";
  * here from the version pinned in package.json, like the catalogs. A copy of
  * the config reader that drifts means the plugin and the guards in
  * releasetools/actions disagree about which project a change belongs to,
- * which lands a release note in the wrong changelog. A copy of the toolfile
- * reader that drifts reads settings differently from every other tool.
+ * which lands a release note in the wrong changelog.
  */
 const VENDORED = [
   [
@@ -55,8 +54,6 @@ const VENDORED = [
     `${PLUGINS_DIR}/release/bin/upgrade-file.cjs`,
     "@releasetools/config/upgrade-file",
   ],
-  [`${PLUGINS_DIR}/release/bin/toolfile.cjs`, "@toolfile/toolfile"],
-  [`${PLUGINS_DIR}/upkeep/bin/toolfile.cjs`, "@toolfile/toolfile"],
 ];
 
 /**

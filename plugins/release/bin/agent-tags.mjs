@@ -5,8 +5,8 @@ import { execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 import { readFileSync, realpathSync } from "node:fs";
 import { changelogVersions, versionIn } from "./agent-notes.mjs";
+import { approved, missingApproval } from "./approvals.mjs";
 import config from "./releasetools-config.cjs";
-import toolfile from "./toolfile.cjs";
 
 function git(...args) {
   return execFileSync("git", args, {
@@ -36,15 +36,19 @@ function declaration(commit) {
     throw Error("Rename " + config.MISSPELLED + " to " + config.CONFIG_FILE);
   const declared =
     text === null ? null : config.settingsFrom(text, config.CONFIG_FILE);
-  // The repository's own file at this commit: a toolfile above the checkout or in the home directory cannot authorize tags.
-  const settings = fileAt(commit, toolfile.FILE);
-  const releaseTagBy = config.releaseTagBy(
-    settings === null ? null : toolfile.parse(settings, toolfile.FILE),
-    declared?.release,
+  const toolfile = fileAt(commit, ".toolfile");
+  if (toolfile !== null && /^\s*\[\s*releasetools\s*\]/mu.test(toolfile))
+    throw Error(
+      "Move release_tag_by from .toolfile to release: in " +
+        config.CONFIG_FILE +
+        ", as .releasetools/mind-the-diff/0.19.0.md in the release plugin says",
+    );
+  return (
+    declared && {
+      ...declared,
+      releaseTagBy: declared.release.release_tag_by ?? null,
+    }
   );
-  if (releaseTagBy !== null && declared === null)
-    throw Error("release_tag_by needs " + config.CONFIG_FILE);
-  return declared && { ...declared, releaseTagBy };
 }
 function byWorkflow(policy) {
   return policy === "github" || policy === "ci";
@@ -533,6 +537,7 @@ async function main([command, ...args]) {
         policy.policy === "user"
           ? transitions(tree, declared, base).length > 0
           : null,
+      approved: approved(process.cwd(), "tag"),
     };
   }
   if (command === "permissions" && args.length === 1)
@@ -583,10 +588,12 @@ async function main([command, ...args]) {
       ? {
           ...metadata,
           tags: [],
-          error:
-            'Only release_tag_by = "user" permits publication by this helper',
+          error: "Only release_tag_by: user permits publication by this helper",
         }
       : { ...metadata, tags: [] };
+  // release_tag_by comes from the repository, so it cannot authorize the user's signature.
+  if (command === "publish" && !approved(process.cwd(), "tag"))
+    throw Error(missingApproval(process.cwd(), "tag"));
   let tags = [];
   const seen = new Set();
   for (const commit of new Set(commits)) {

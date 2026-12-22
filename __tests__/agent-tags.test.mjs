@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -13,6 +14,17 @@ const helper = fileURLToPath(
   new URL("../plugins/release/bin/agent-tags.mjs", import.meta.url),
 );
 let cwd;
+let home;
+// The helper reads the user's approvals from its own HOME, never the real one.
+const env = () => ({ ...process.env, HOME: home, CODEX_HOME: "" });
+function approve(value) {
+  const dir = path.join(home, ".claude");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, "release.json"),
+    JSON.stringify({ [realpathSync(cwd)]: { tag: value } }),
+  );
+}
 function git(...args) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
@@ -21,11 +33,21 @@ function commit() {
   git("commit", "--allow-empty", "-qm", "revision");
   return git("rev-parse", "HEAD");
 }
+// Sets or removes release_tag_by under the release: key the test wrote.
 function tagBy(value) {
-  const file = path.join(cwd, ".toolfile");
-  if (value === null) rmSync(file, { force: true });
-  else
-    writeFileSync(file, '[releasetools]\nrelease_tag_by = "' + value + '"\n');
+  const file = path.join(cwd, ".releasetools.yaml");
+  const text = readFileSync(file, "utf8").replace(
+    /^  release_tag_by: .*\n/m,
+    "",
+  );
+  if (value === null) return writeFileSync(file, text);
+  const line = "release:\n  release_tag_by: " + value + "\n";
+  writeFileSync(
+    file,
+    /^release:\n/m.test(text)
+      ? text.replace(/^release:\n/m, line)
+      : line + text,
+  );
 }
 function policy(sha) {
   return call("policy", "--commit", sha);
@@ -40,12 +62,17 @@ function refused(run) {
 }
 beforeEach(() => {
   cwd = mkdtempSync(path.join(tmpdir(), "tag-policy-"));
+  home = mkdtempSync(path.join(tmpdir(), "tag-home-"));
+  approve(true);
   git("init", "-q");
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.invalid");
   git("config", "commit.gpgSign", "false");
 });
-afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(cwd, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
+});
 test("policy reads a reviewed commit and leaves an unset release_tag_by without an owner", () => {
   const absent = commit();
   writeFileSync(
@@ -56,7 +83,7 @@ test("policy reads a reviewed commit and leaves an unset release_tag_by without 
   expect(policy(absent)).toMatchObject({ configured: false, policy: null });
   expect(policy(manual)).toMatchObject({ configured: true, policy: null });
 });
-test("release_tag_by comes from the commit's root toolfile, and release.tagging is refused", () => {
+test("release_tag_by comes from the commit's .releasetools.yaml, and the replaced places are refused", () => {
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
     "release:\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
@@ -66,29 +93,25 @@ test("release_tag_by comes from the commit's root toolfile, and release.tagging 
   tagBy("ci");
   expect(policy(commit())).toMatchObject({ policy: "ci" });
   tagBy(null);
-  mkdirSync(path.join(cwd, "nested"));
-  writeFileSync(
-    path.join(cwd, "nested", ".toolfile"),
-    '[releasetools]\nrelease_tag_by = "user"\n',
-  );
   expect(policy(commit())).toMatchObject({ policy: null });
+  const toolfile = path.join(cwd, ".toolfile");
+  writeFileSync(toolfile, '[releasetools]\nrelease_tag_by = "user"\n');
+  expect(() => policy(commit())).toThrow(/Move release_tag_by from \.toolfile/);
+  writeFileSync(toolfile, "[dialogue]\ndecisions = true\n");
+  expect(policy(commit())).toMatchObject({ policy: null });
+  rmSync(toolfile);
   tagBy("manual");
   expect(() => policy(commit())).toThrow(/user, github or ci/);
-  tagBy("user");
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
-    "release:\n  trigger: dispatch\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
+    "release:\n  release_tag_by: user\n  trigger: dispatch\n  publish: publish.yml\nprojects:\n  - path: .\n    manifest: package.json\n",
   );
   expect(() => policy(commit())).toThrow(/tag alone/);
-  tagBy(null);
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
     "release:\n  tagging: manual\nprojects:\n  - path: .\n    manifest: package.json\n",
   );
   expect(() => policy(commit())).toThrow(/release_tag_by/);
-  rmSync(path.join(cwd, ".releasetools.yaml"));
-  tagBy("user");
-  expect(() => policy(commit())).toThrow(/needs \.releasetools\.yaml/);
 });
 function call(command, ...args) {
   if (command === "publish" && !args.includes("--repository"))
@@ -96,6 +119,7 @@ function call(command, ...args) {
   return JSON.parse(
     execFileSync(process.execPath, [helper, command, ...args], {
       cwd,
+      env: env(),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     }),
@@ -256,7 +280,7 @@ test("multi-project changes share the merge SHA and the losing remote race leave
   const remote = setupRelease();
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
-    "release:\n  trigger: tag\nprojects:\n  - path: [a,b]\n    manifest: package.json\n    tag: '{project}/v{version}'\n",
+    "release:\n  release_tag_by: user\n  trigger: tag\nprojects:\n  - path: [a,b]\n    manifest: package.json\n    tag: '{project}/v{version}'\n",
   );
   for (const project of ["a", "b"]) {
     mkdirSync(path.join(cwd, project));
@@ -369,7 +393,7 @@ test("feature-only commits, shallow history, and ambiguous user-tagged namespace
   );
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
-    "release:\n  trigger: tag\nprojects:\n  - path: [a,b]\n    manifest: package.json\n",
+    "release:\n  release_tag_by: user\n  trigger: tag\nprojects:\n  - path: [a,b]\n    manifest: package.json\n",
   );
   expect(() => policy(commit())).toThrow();
   const clone = path.join(cwd, ".git", "shallow");
@@ -631,7 +655,7 @@ console.log(JSON.stringify(runs.slice(0,Number(a[a.indexOf('--limit')+1]))));
           {
             cwd,
             env: {
-              ...process.env,
+              ...env(),
               PATH: bin + path.delimiter + process.env.PATH,
             },
             stdio: ["ignore", "pipe", "pipe"],
@@ -642,13 +666,13 @@ console.log(JSON.stringify(runs.slice(0,Number(a[a.indexOf('--limit')+1]))));
 }
 
 function multi(policy, projects) {
-  tagBy(policy);
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
     "release:\n  publish: publish.yml\nprojects:\n  - path: [" +
       projects.join(",") +
       "]\n    manifest: package.json\n    tag: '{project}/v{version}'\n",
   );
+  tagBy(policy);
   for (const name of projects) {
     mkdirSync(path.join(cwd, name), { recursive: true });
     writeFileSync(path.join(cwd, name, "package.json"), '{"version":"1.0.0"}');
@@ -931,4 +955,21 @@ test("dispatch audit reads the release version and commit independently of the w
     state: "unconfirmed",
     assessment: "workflow-unconfirmed",
   });
+});
+
+test("publish and impact follow the user's approval, not the repository's setting", () => {
+  setupRelease();
+  const sha = bump("1.0.0");
+  for (const value of [false, undefined]) {
+    approve(value);
+    expect(() => call("publish", "--commit", sha)).toThrow(
+      /has not approved "tag"/,
+    );
+    expect(git("tag")).toBe("");
+  }
+  approve("yes");
+  expect(() => call("publish", "--commit", sha)).toThrow(/true or false/);
+  approve(true);
+  expect(call("publish", "--commit", sha).tags[0].state).toBe("published");
+  expect(call("impact", "--base", sha, "--commit", sha).approved).toBe(true);
 });

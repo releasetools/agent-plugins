@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // Decides whether a checkout can be released without a person choosing to:
-// first whether its toolfile sets [release] auto = true, then whether the
+// first whether the user approved proposals for it, then whether the
 // release branch holds changes that call for a release, at the version they
 // imply, with CI green. It changes nothing. The propose skill asks the user,
 // and a yes goes to the release skill.
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
 import path from "node:path";
 import {
   HelperError,
@@ -14,8 +13,7 @@ import {
   previousRelease,
   requiredPart,
 } from "./agent-notes.mjs";
-
-const { load } = createRequire(import.meta.url)("./toolfile.cjs");
+import { approved, missingApproval } from "./approvals.mjs";
 
 export const NOT_RELEASABLE = 3;
 
@@ -43,23 +41,13 @@ function run(command, args, cwd) {
   return result.stdout.trim();
 }
 
-/**
- * Whether `[release] auto` is true for this directory. Unset means no.
- * Anything but a boolean is refused, so a typo cannot read as a choice.
- */
+/** Whether the user approved release proposals for the checkout around `dir`. */
 export function allowed(dir) {
-  let value;
   try {
-    value = load(dir).release?.auto;
+    return approved(dir, "propose");
   } catch (error) {
     throw new ProposeError(error.message);
   }
-  if (value !== undefined && typeof value !== "boolean") {
-    throw new ProposeError(
-      `[release] auto must be true or false, not ${JSON.stringify(value)}`,
-    );
-  }
-  return value === true;
 }
 
 /** passed, failed, pending, or none, from GitHub's check runs for a commit. */
@@ -83,7 +71,7 @@ export function check(dir) {
   if (!allowed(dir)) {
     return {
       releasable: false,
-      reasons: ["the toolfile does not set [release] auto = true"],
+      reasons: [missingApproval(dir, "propose")],
     };
   }
 

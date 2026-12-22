@@ -34,7 +34,7 @@
       "name": "release",
       "source": "./plugins/release",
       "description": "Write release notes, prepare changelogs, and cut releases through publication",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "author": {
         "name": "ReleaseTools",
         "url": "https://github.com/releasetools"
@@ -56,7 +56,7 @@
       "name": "upkeep",
       "source": "./plugins/upkeep",
       "description": "Merge safe Renovate and Dependabot updates across your GitHub owners, and list what waits for a person",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": {
         "name": "ReleaseTools",
         "url": "https://github.com/releasetools"

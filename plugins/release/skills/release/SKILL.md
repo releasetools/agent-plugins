@@ -56,11 +56,11 @@ release:
 | `trigger`  | what starts `publish`: `tag`, `dispatch`, or a list of both | `tag`                              |
 | `registry` | a URL that must 404 before releasing                        | none                               |
 
-Who creates the tag comes from `release_tag_by` in the `[releasetools]`
-table of the repository's root `.toolfile`, which the tag helper reads at the
-pinned commit: `user`, `github` or `ci`, or none when unset. A
-`.releasetools.yaml` that still declares `release.tagging` is refused; say
-which key replaces it and stop. Under `user`, use the bundled `tag` skill on
+Who creates the tag comes from `release_tag_by`, also under `release:`, which
+the tag helper reads at the pinned commit: `user`, `github` or `ci`, or none
+when unset. The helper refuses a `.releasetools.yaml` that declares
+`release.tagging`, and a root `.toolfile` with a `[releasetools]` table; show
+its message and stop. Under `user`, use the bundled `tag` skill on
 the confirmed merge instead of step 5. Under `github` or `ci`, observe the
 named workflow or use the dispatch procedure only when the user requested
 dispatch. Never create a tag directly under either. Unset, step 5 publishes
@@ -88,7 +88,7 @@ name or the package a reader imports.
 
 The full release procedure supports `v{version}`. The separate `tag` skill
 publishes declared project-prefixed tags for confirmed releases under
-`release_tag_by = "user"`.
+`release_tag_by: user`.
 
 A repository declaring several projects releases one of them at a time. Take
 the one the user named, as `--path <dir>` or in words, and ask when they named

@@ -82,19 +82,14 @@ describe("syncCatalogs", () => {
     expect(fs.readFileSync(target, "utf8")).toBe(
       fs.readFileSync(published, "utf8"),
     );
-    const { projectTagPrefix, releaseTagBy, settingsFrom } = createRequire(
-      import.meta.url,
-    )(target);
+    const { projectTagPrefix, settingsFrom } = createRequire(import.meta.url)(
+      target,
+    );
     const declared = settingsFrom(
-      "projects:\n  - path: [plugins/a, plugins/b]\n    manifest: package.json\n    tag: '{project}/v{version}'\nrelease:\n  trigger: tag",
+      "projects:\n  - path: [plugins/a, plugins/b]\n    manifest: package.json\n    tag: '{project}/v{version}'\nrelease:\n  trigger: tag\n  release_tag_by: user",
     );
     expect(projectTagPrefix(declared.projects, "plugins/b")).toBe("b/");
-    expect(
-      releaseTagBy(
-        { releasetools: { release_tag_by: "user" } },
-        declared.release,
-      ),
-    ).toBe("user");
+    expect(declared.release.release_tag_by).toBe("user");
     expect(syncCatalogs({ root, check: true }).changed).toEqual([]);
   });
 

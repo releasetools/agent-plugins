@@ -1,6 +1,6 @@
 {
   "name": "upkeep",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Merge safe Renovate and Dependabot updates across your GitHub owners, and list what waits for a person",
   "author": {
     "name": "ReleaseTools",

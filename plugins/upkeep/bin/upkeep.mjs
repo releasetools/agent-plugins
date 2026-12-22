@@ -1,16 +1,13 @@
 #!/usr/bin/env node
 // Lists the open Renovate and Dependabot pull requests, and the open Dependabot
-// alerts, across the GitHub owners named in the user's toolfile, and rules on
+// alerts, across the GitHub owners named in the user's settings, and rules on
 // which pull requests are safe to merge without a person. It reads and never
 // writes: the skill merges, so every merge is a command the user's permission
 // rules see.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-
-const { parse } = createRequire(import.meta.url)("./toolfile.cjs");
 
 export const BOTS = ["app/renovate", "app/dependabot"];
 
@@ -50,29 +47,43 @@ const MERGEABLE = new Set(["CLEAN", "HAS_HOOKS"]);
 
 export class UpkeepError extends Error {}
 
-/** The owners to sweep, from `[upkeep] owners` in the user's own toolfile. */
+/**
+ * The owners to sweep, joined from upkeep.json in each agent's directory.
+ * Agents guard writes there, and no repository can widen what is merged.
+ */
 export function owners(home = os.homedir()) {
-  // ~/.toolfile alone. A repository's .toolfile can be committed by anyone
-  // who lands a pull request there, and must not widen what is merged.
-  const file = path.join(home, ".toolfile");
-  let value;
-  try {
-    value = parse(fs.readFileSync(file, "utf8"), file).upkeep?.owners;
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      throw new UpkeepError(error.message);
+  const files = [
+    path.join(home, ".claude", "upkeep.json"),
+    path.join(
+      process.env.CODEX_HOME || path.join(home, ".codex"),
+      "upkeep.json",
+    ),
+  ];
+  const found = [];
+  for (const file of files) {
+    let value;
+    try {
+      value = JSON.parse(fs.readFileSync(file, "utf8"))?.owners;
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw new UpkeepError(`cannot read ${file}: ${error.message}`);
     }
+    if (
+      !Array.isArray(value) ||
+      !value.every((owner) => typeof owner === "string" && owner !== "")
+    ) {
+      throw new UpkeepError(
+        `owners in ${file} must be a list of GitHub owners`,
+      );
+    }
+    found.push(...value);
   }
-  if (
-    !Array.isArray(value) ||
-    value.length === 0 ||
-    !value.every((owner) => typeof owner === "string" && owner !== "")
-  ) {
+  if (found.length === 0) {
     throw new UpkeepError(
-      `set [upkeep] owners in ${file} to the GitHub owners to sweep, such as owners = ["octo-org"]`,
+      `set owners in ${files[0]} or ${files[1]} to the GitHub owners to sweep, such as {"owners": ["octo-org"]}`,
     );
   }
-  return value;
+  return [...new Set(found)];
 }
 
 /**

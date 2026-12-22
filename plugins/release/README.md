@@ -161,7 +161,7 @@ procedure supports the root template `v{version}` for every policy. Full
 release dispatch requires a single declared project because the workflow
 inputs identify only the version and commit. The
 `tag` skill also publishes project-prefixed tags for confirmed commits under
-`release_tag_by = "user"`. When a GitHub workflow publishes on tag push, one atomic push
+`release_tag_by: user`. When a GitHub workflow publishes on tag push, one atomic push
 can create at most three new tags. Existing remote tags do not count.
 [GitHub Actions push events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push)
 
@@ -378,10 +378,33 @@ Apache-2.0. See [LICENSE](./LICENSE).
 ## Release tagging
 
 Before merge, `/release:tag impact --base TARGET_SHA --commit REVIEW_SHA`
-reads the prospective merge tree. `release_tag_by`, in the `[releasetools]`
-table of the root `.toolfile` there, says who creates the tag: `user`,
-`github`, `ci`, or nobody in particular when unset. A `.releasetools.yaml`
-declaring `release.tagging` is refused. For `user`, it compares the declared
+reads the prospective merge tree. `release_tag_by`, under `release:`
+in `.releasetools.yaml` there, says who creates the tag: `user`, `github`,
+`ci`, or nobody in particular when unset. A `.releasetools.yaml` declaring
+`release.tagging` is refused, and so is a root `.toolfile` with a
+`[releasetools]` table.
+
+`release_tag_by: user` states who creates the tag. Your approval to sign one
+is separate, because anyone who lands a change can edit the repository's file.
+The plugin reads approvals from `~/.claude/release.json` and from
+`release.json` in `$CODEX_HOME` or `~/.codex`, and never writes them:
+
+```json
+{ "/Users/me/git/owner/repo": { "tag": true, "propose": true } }
+```
+
+| Key       | What you approve for that checkout                                 |
+| --------- | ------------------------------------------------------------------ |
+| `tag`     | `/release:tag` and `ship-it` sign and push tags once a bump merges |
+| `propose` | `/release:propose` offers a release; it still asks before cutting  |
+
+The table name is the main checkout's absolute path; linked worktrees share
+it. An entry in either file is enough. Claude Code
+[asks before an edit](https://code.claude.com/docs/en/permission-modes.md#protected-paths)
+under `~/.claude` in its default and acceptEdits modes. In auto mode its
+classifier decides, and `bypassPermissions` does not ask.
+
+For `user`, it compares the declared
 versions with the target commit. A caller can ship a change with unchanged
 versions without publisher permission. The check requires Git 2.38 or newer
 and leaves the checkout and refs untouched.
