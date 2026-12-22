@@ -15,9 +15,10 @@ each entry the way their client invokes it: `/release:release` in Claude Code,
   release, version 1.2.3", runs the same steps. The version is bare, `1.2.3`;
   `v1.2.3` is its tag
 - `/release:tag` checks a review's release impact, plans or publishes exact tags for confirmed release commits and audits a first-parent range.
-- `/release:init-repo [tag | dispatch | both]` - declare what starts a release's
-  publish workflow, pushing the tag or dispatching the workflow, and change
-  that workflow to match, as a pull request. It runs only when called by name
+- `/release:configure-repo [tag | dispatch | both] [--skip-guards]` - declare what
+  starts a release's publish workflow, pushing the tag or dispatching the
+  workflow, change that workflow to match, and set up the pull request guards
+  and their skip labels, as a pull request. It runs only when called by name
 - `/release:preflight [user | project]` - install the selected client’s release
   publication rules at user or project scope after showing them. It
   runs only when called by name

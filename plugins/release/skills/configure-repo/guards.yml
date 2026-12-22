@@ -1,0 +1,40 @@
+name: Guards
+
+# Checks a pull request against what .releasetools.yaml declares: a project
+# that changed raises its version and says what changed in its changelog, and
+# a change marked breaking ships its upgrade entry.
+on:
+  pull_request:
+    # The guards read the title, the description and the labels from the
+    # event, so a changed title or a new skip label gets a run.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: guards-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guards:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Each guard compares the branch with where it forked from its base.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Label a pull request skip-versions-guard to let it past.
+      - name: A changed project raises its version
+        uses: releasetools/actions/versions-guard@v0
+
+      # Label a pull request skip-changelog-guard to let it past.
+      - name: A changed project says what changed
+        uses: releasetools/actions/changelog-guard@v0
+
+      # Label a pull request do-not-mind-the-diff to let it past.
+      - name: A breaking change ships its upgrade entry
+        uses: releasetools/actions/mind-the-diff-guard@v0
