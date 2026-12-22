@@ -430,3 +430,5 @@ and leaves the checkout and refs untouched.
 | A merge is queued, pending, or held                            | Create no release tag for that review                                                   |
 | An audit finds older untagged versions with the key unset      | Report unreleased candidates without publishing them                                    |
 | A template or `release_tag_by` is unsupported or ambiguous     | Refuse before writing tags                                                              |
+
+<!-- guard trial -->
