@@ -46,6 +46,12 @@ outside pull requests. The dispatch workflow must verify that the named SHA
 belongs to the release branch's history and check out that SHA in every
 validation job. A failed or pending run blocks publication.
 
+When a check failed because GitHub had no runner for a job, run
+`gw ci-retry --commit SHA --workflow CHECKS --wait --json` in the background,
+with the `checks` workflow from `.releasetools.yaml`, and publish once its
+`state` is `passed`. [The release skill](../release/SKILL.md#when-github-has-no-runner)
+explains the other states. Never rerun a job that ran a step.
+
 Use `missing --since SHA --until SHA` for an audit. The range excludes its
 start and includes its end. Publishing an audit result requires a separate
 request identifying its commits. A workflow dispatch proves a single-project release when its run title names the version and full source SHA as `Release vVERSION at SHA`. A version-only run can supply an observed result while the tag remains unconfirmed.

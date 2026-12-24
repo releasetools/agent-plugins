@@ -14,6 +14,7 @@ allowed-tools:
   - Bash(glab:*)
   - Bash(rt:*)
   - Bash(release-tag *)
+  - Bash(gw ci-retry *)
   - Read
   - Write
 ---
@@ -24,7 +25,8 @@ A release runs the steps below in order. Show what each command printed, in
 one line, before running the next, and stop at the first refusal.
 
 Nothing here is worth improvising. Where a step refuses, say what it said and
-stop; the fix is a person's decision, not a retry.
+stop; the fix is a person's decision, not a retry. The one exception is a job
+that [got no runner](#when-github-has-no-runner).
 
 ## What the repository declares
 
@@ -247,8 +249,9 @@ the two to disagree. A skill that writes or checks pull request descriptions,
 such as technical-writer's `write-pr-description` or worktrees'
 `describe-pr`, leaves this title and body as they are.
 
-`--watch` blocks. On a failure, report which check failed and its URL, and
-stop. The branch and the pull request stay; nothing has been tagged and
+`--watch` blocks. On a failure, see whether the job
+[got no runner](#when-github-has-no-runner). Otherwise report which check
+failed and its URL, and stop. The branch and the pull request stay; nothing has been tagged and
 nothing published.
 
 ## 4. Verify the merged commit
@@ -294,6 +297,9 @@ candidate and needs its own verification.
 cd "<publication-worktree>"
 rt github::await_workflow "$RELEASE_SHA" <checks>
 ```
+
+When it fails, see whether the job [got no runner](#when-github-has-no-runner)
+before anything else.
 
 Skip the wait only when no checks workflow is configured. Run any required
 local builds or tests in a separate linked checkout at `RELEASE_SHA`. Build
@@ -436,9 +442,45 @@ git push origin --delete refs/heads/publish/v<version>
 
 ### Either way
 
+When the publish run fails, see whether a job
+[got no runner](#when-github-has-no-runner). The jobs that passed are not run
+again.
+
 Release ownership when publication finishes or the workflow stops, including
 on failure. Report the tag, the release URL, and the registry URL where there
 is one.
+
+## When GitHub has no runner
+
+GitHub cancels a job that waits about 15 minutes for a hosted runner. No step
+of it ran, so the release can go on once a runner takes it. `gw ci-retry`, from
+`git-worktrees` 0.21.0 or later, tells such a job from a failure and reruns it.
+Run the one that matches the step, from a checkout of the repository:
+
+```bash
+gw ci-retry <pr> --wait --json
+gw ci-retry --commit "$RELEASE_SHA" --workflow <checks> --wait --json
+gw ci-retry --commit "$RELEASE_SHA" --workflow <publish> --wait --json
+```
+
+It reruns the job 15 minutes to 4 hours apart, for up to 24 hours, and never
+reruns a job that ran a step. Run it in the background and go on when it
+returns. A client that cannot do that ends the turn with a wakeup at `next`, and
+runs the command without `--wait` then.
+
+| `state`   | what to do                                                |
+| --------- | --------------------------------------------------------- |
+| `passed`  | go on with the step                                       |
+| `failed`  | stop, and report each of `jobs` whose `noRunner` is false |
+| `gave-up` | stop, and tell the user that no runner came in 24 hours   |
+| `no-runs` | stop: the workflow never started for this commit          |
+
+Where `gw ci-retry` is missing, report the job that got no runner and stop.
+Never rerun it by hand: a rerun can cancel another run in the same concurrency
+group.
+
+After a session that ended early, `gw ci-retry --list --json` names the commits
+and pull requests being watched. Read the forge again before going on.
 
 ## What this never does
 

@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.22.0 - 2026-12-24
+
+### Added
+
+`/release:release` and `/release:tag` wait out a shortage of GitHub runners. When GitHub cancels a job because no runner picked it up, they run `gw ci-retry`, from `git-worktrees` 0.21.0 or later, in the background and go on once the checks pass. Without that command they report the job and stop, as before. A failing test still stops the release.
+
 ## 0.21.0 - 2026-12-24
 
 ### Added
