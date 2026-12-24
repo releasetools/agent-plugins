@@ -468,12 +468,12 @@ reruns a job that ran a step. Run it in the background and go on when it
 returns. A client that cannot do that ends the turn with a wakeup at `next`, and
 runs the command without `--wait` then.
 
-| `state`   | what to do                                                |
-| --------- | --------------------------------------------------------- |
-| `passed`  | go on with the step                                       |
-| `failed`  | stop, and report each of `jobs` whose `noRunner` is false |
-| `gave-up` | stop, and tell the user that no runner came in 24 hours   |
-| `no-runs` | stop: the workflow never started for this commit          |
+| `state`   | what to do                                                                 |
+| --------- | -------------------------------------------------------------------------- |
+| `passed`  | go on with the step                                                        |
+| `failed`  | stop, and report each of `jobs` whose `noRunner` and `dependent` are false |
+| `gave-up` | stop, and tell the user that no runner came in 24 hours                    |
+| `no-runs` | stop: the workflow never started for this commit                           |
 
 Where `gw ci-retry` is missing, report the job that got no runner and stop.
 Never rerun it by hand: a rerun can cancel another run in the same concurrency
