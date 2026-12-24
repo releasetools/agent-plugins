@@ -2,6 +2,7 @@
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { execFileSync, spawn } from "node:child_process";
+import { homedir } from "node:os";
 import path from "node:path";
 import { readFileSync, realpathSync } from "node:fs";
 import { changelogVersions, versionIn } from "./agent-notes.mjs";
@@ -438,28 +439,26 @@ function workflow(repo, name, candidate, kind, branch) {
   return "success";
 }
 function permissionRules(client) {
-  const helper = realpathSync(import.meta.filename);
-  if (client === "codex")
+  // Neither rule names a plugin version, so an upgrade needs no new rule.
+  if (client === "codex") {
+    const launcher = path.join(homedir(), ".local", "bin", "release-tag");
+    // Codex matches an absolute path by its file name, in any directory,
+    // unless host_executable names the paths it may have.
     return (
-      "prefix_rule(pattern=" +
-      JSON.stringify(["node", helper, "publish", "--commit"]) +
-      ', decision="allow")\n' +
-      'prefix_rule(pattern=["gw","push","--tag"], decision="allow")'
+      'host_executable(name="release-tag", paths=' +
+      JSON.stringify([launcher]) +
+      ")\n" +
+      'prefix_rule(pattern=["release-tag"], decision="allow")'
     );
+  }
   if (client !== "claude")
     throw Error("Expected permissions claude or permissions codex");
-  if (!/^\/[A-Za-z0-9_@./+-]+$/u.test(helper))
-    throw Error(
-      "Installed helper path cannot form a literal Claude shell permission rule",
-    );
-  const rules = JSON.parse(
+  return JSON.parse(
     readFileSync(
       new URL("../skills/preflight/rules.json", import.meta.url),
       "utf8",
     ),
   );
-  rules.permissions.allow.push("Bash(node " + helper + " publish --commit *)");
-  return rules;
 }
 async function pushVerified(remote, pushConfig, verified) {
   const tx = spawn("git", ["update-ref", "--no-deref", "--stdin"], {

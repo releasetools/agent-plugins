@@ -13,8 +13,7 @@ allowed-tools:
   - Bash(gh:*)
   - Bash(glab:*)
   - Bash(rt:*)
-  - Bash(gw version)
-  - Bash(gw push --tag v*)
+  - Bash(release-tag *)
   - Read
   - Write
 ---
@@ -147,19 +146,10 @@ Use the returned policy to select the publication owner. Under `github` or
 tag helper on the confirmed merge. A later choice to dispatch requires another
 project check with `--dispatch`.
 
-With `release_tag_by` unset and the `tag` trigger, check the installed tools before
-preparation:
-
-```bash
-gw version
-git --version
-```
-
-This path requires `gw` from `git-worktrees` 0.15.0 or newer and Git 2.46 or
-newer. Stop if either is missing or older. `gw` selects `checkout.defaultRemote`,
-or the sole remote when that setting is absent. Require that remote to be the
-release remote selected above; stop if it differs or is ambiguous. Check this
-selection again before publishing the tag.
+With `release_tag_by` unset and the `tag` trigger, `release-tag` publishes to
+`checkout.defaultRemote`, or the sole remote when that setting is absent. Require
+that remote to be the release remote selected above; stop if it differs or is
+ambiguous. Check this selection again before publishing the tag.
 
 For a release from the default branch, `<publication-worktree>` is the
 existing main checkout. For another release branch, create a separate
@@ -339,28 +329,33 @@ Stop if the branch, selected project, publication owner or trigger differs
 from the verified release plan. Use the landed workflow names and require
 their configured checks on this SHA before publication. Under `github` or
 `ci`, observe the workflow or dispatch it when explicitly requested. Under
-`user`, pass the confirmed SHA and target repository to the tag helper.
+`user`, run `release-tag publish --commit "$RELEASE_SHA" --repository URL` with
+the target repository's URL.
 Only an unset `release_tag_by` can use the direct tag command below.
 
 ### Under `tag`: push the tag
 
-From the publication checkout, tag the recorded SHA explicitly. Use the
-signing key Git configuration selects.
+From the publication checkout, tag the recorded SHA. Git configuration selects
+the signing key.
 
 ```bash
-git tag --sign v<version> "$RELEASE_SHA" --message "v<version>"
-git verify-tag v<version>
-gw push --tag v<version>
+release-tag v<version> --commit "$RELEASE_SHA"
 ```
 
-`gw push --tag` publishes only the named local tag to the default remote and
-verifies the remote object. It preserves annotations and signatures, and
-refuses a conflicting remote tag. Stop if publication is refused or cannot
-be confirmed. Never fall back to `git push`.
+Run `release-tag` by name, as its own command, so the permission rule covers it.
+Claude Code puts it on `PATH`. In Codex, `release:preflight` installs it in
+`~/.local/bin`; write out that absolute path when `PATH` lacks the directory.
+Where neither exists, run `../../bin/release-tag` beside this plugin's skills by
+its absolute path, and the client asks first.
 
-If the client denies publication, say that `/release:preflight` prepares the
-[permission rules](../preflight/rules.json), and stop. Installing those rules
-requires the user's approval.
+It refuses a commit that is not on the release branch, a tag that names
+another commit and a tag without a signature that verifies. It pushes that one
+tag and reads it back from the remote. Stop if it refuses or cannot confirm the
+tag. Never fall back to `git push`.
+
+If the client denies publication, say that `/release:preflight` installs the
+[permission rule](../preflight/rules.json), and stop. Installing it requires the
+user's approval.
 
 Pushing the tag is the release. Where the repository declares a `publish`
 workflow, watch it to the end:

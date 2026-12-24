@@ -5,6 +5,18 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.21.0 - 2026-12-24
+
+### Added
+
+`release-tag` signs and pushes release tags under one command name. `release-tag v<version> --commit SHA` tags one commit on the release branch. `release-tag publish` runs the tag helper for repositories that set `release_tag_by: user`. The remote and tag checks come from [releasetools/cli](https://github.com/releasetools/cli). A release no longer needs `gw`.
+
+### Changed
+
+`/release:preflight` allows `release-tag` by name, so the permission outlives plugin upgrades. In Codex it also installs a launcher at `~/.local/bin/release-tag`, and its rules allow only that file.
+
+BREAKING CHANGE: the rules that earlier versions installed do not cover `release-tag`. Run `/release:preflight` once, as [the upgrade file](.releasetools/mind-the-diff/0.21.0.md) says.
+
 ## 0.20.1 - 2026-12-22
 
 ### Fixed
