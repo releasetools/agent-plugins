@@ -7,9 +7,9 @@ through publication. The projects and release settings come from
 ## Installing
 
 ```console
-claude plugin marketplace add MihaiBojin/agent-plugins --scope project
-claude plugin marketplace add releasetools/agent-plugins --scope project
-claude plugin install release@release-tools --scope project
+claude plugin marketplace add MihaiBojin/agent-plugins
+claude plugin marketplace add releasetools/agent-plugins
+claude plugin install release@release-tools
 ```
 
 In Claude Code, `release` declares technical-writer 0.7.1 or newer as a
@@ -21,8 +21,8 @@ codex plugin marketplace add releasetools/agent-plugins
 codex plugin add release@release-tools
 ```
 
-`--scope project` declares it in the repository rather than in whoever ran it,
-so the next person to cut a release is offered the same plugin.
+Install it at user level. A project install keeps its own version and conflicts
+with the one at user level.
 
 Hermes and Antigravity install from GitHub:
 
