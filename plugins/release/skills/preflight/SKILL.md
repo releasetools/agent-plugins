@@ -17,19 +17,19 @@ allowed-tools:
 
 # Install the release publication rules
 
-[rules.json](rules.json) holds the rules a release needs once the turn that
+[rules.json](rules.json) holds the rule a release needs once the turn that
 started it has ended. The release skill's own `allowed-tools` lasts that one
 turn, and a release spends several waiting on checks. Auto mode then refuses
 to push the tag, since the push publishes, unless an allow rule covers it.
 
-Manual releases publish with `gw push --tag` to the default remote selected
-by `checkout.defaultRemote`, or the sole remote when that setting is absent.
-Claude Code's rule covers names beginning with `v`; Codex's rule covers any
-explicit tag name. Neither grants a branch push or a direct `git push`.
+The rule allows one command, `release-tag`, and names no plugin version, so it
+still applies after an upgrade. The command signs and pushes version tags for
+commits already on the release branch. It grants no branch push and no direct
+`git push`.
 
 Resolve `../../bin/agent-tags.mjs` relative to this file as `HELPER`. It
-prints permission candidates for its installed path. If a client or
-repository prohibits tag publication, stop and report that restriction.
+prints the rules for each client. If a client or repository prohibits tag
+publication, stop and report that restriction.
 
 In Codex, follow the next section only. In Claude Code, skip to [Claude Code](#claude-code).
 
@@ -41,11 +41,17 @@ load project rules. Reject other arguments.
 
 Run `node 'SCRIPT' SCOPE` with the absolute path of [codex.mjs](codex.mjs)
 beside this file. For `project`, run it in the chosen checkout. The script
-gets both rules from `node HELPER permissions codex`. It checks the proposed
-file with `codex execpolicy check` for both commands. Stop on any error.
+gets the rules from `node HELPER permissions codex` and checks the proposed
+file with `codex execpolicy check`. Stop on any error.
 
-Show `target` and every line in `missing` as additions. If the list is
-empty, report that the file contains the rules. Remind the user to restart
+Codex puts no plugin command on `PATH`, so the script also installs
+[a launcher](launcher.sh) at `~/.local/bin/release-tag`, which runs the newest
+installed plugin's `release-tag`. The rules allow that file and no other of the
+same name.
+
+Show `target` and every line in `missing` as additions, and `launcher`, the file
+to write, unless it is null. If the list is empty and `launcher` is null, report
+that both are in place. Remind the user to restart
 Codex if they just installed them, then stop. Otherwise
 explain that matching commands can run outside the sandbox without a prompt
 in this scope. Stricter rules still apply. Ask whether to install the
@@ -61,8 +67,9 @@ there. Do not retry the write or change scope. If the changes differ, start
 a new review. Respect client and repository prohibitions.
 
 After either installation, rerun the preview. Report success only when it
-checks the selected file and returns an empty `missing` list. Tell the user
-to restart Codex to load the rules. Leave project rules uncommitted.
+checks the selected file and returns an empty `missing` list and a null
+`launcher`. Tell the user to restart Codex to load the rules, and to delete any
+older line in the file that names `agent-tags.mjs`. Leave project rules uncommitted.
 
 ## Claude Code
 
@@ -82,7 +89,7 @@ The argument is the scope. With none, ask which one, with this table:
 Any other argument: say that it takes `user` or `project`, and stop.
 
 Run `node HELPER permissions claude > RULES` with the installed helper and a
-temporary rules file. Stop if the helper refuses the installed path.
+temporary rules file.
 
 Below, `RULES` is this temporary candidate and
 `TARGET` the chosen file's absolute path. Write both out in every command,
@@ -103,9 +110,9 @@ every rule, and stop.
 ### 3. Ask
 
 Write the file and every missing line in your reply, then ask: add them, or stop. Say that the allow lines let any session that
-file covers sign a `v` tag and publish it with `gw push --tag` to the default
-remote without asking, and run the installed helper's publisher for
-repositories that set `release_tag_by: user`.
+file covers sign and publish a version tag with `release-tag` without asking.
+Where the repository sets `release_tag_by: user`, the command also needs `tag`
+in `release.json`.
 A tag push starts whatever the repository publishes on that tag.
 
 ### 4. Write
@@ -135,5 +142,6 @@ refuses, print the `cp` command for the user to run with `!`, and stop.
 ### 5. Check and report
 
 Run step 2 again: the list is empty. Report the file and the lines it
-gained. For `project`, the file is not committed: say that it reaches other
+gained. Name any older rule in the file for `agent-tags.mjs` or `gw push --tag`
+that the user may now delete. For `project`, the file is not committed: say that it reaches other
 machines once it is merged through a pull request. Never commit it here.

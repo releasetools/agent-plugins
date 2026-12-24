@@ -104,26 +104,22 @@ describe("/release:preflight", () => {
     }
   });
 
-  it("allows the tag commands the release runs, and none it does not", () => {
+  it("allows the release-tag command, and no direct push", () => {
+    expect(WANTED.allow).toEqual(["Bash(release-tag *)"]);
     for (const command of [
-      'git tag --sign v1.2.3 "$RELEASE_SHA" --message "v1.2.3"',
-      "git verify-tag v1.2.3",
-      "gw push --tag v1.2.3",
+      'release-tag v1.2.3 --commit "$RELEASE_SHA"',
+      "release-tag publish --commit abc --repository https://example.com/a/b",
     ]) {
       expect(WANTED.allow.some((rule) => matches(rule, command))).toBe(true);
     }
     for (const command of ["git push origin refs/tags/v1.2.3", "gw push"]) {
       expect(WANTED.allow.some((rule) => matches(rule, command))).toBe(false);
     }
-    for (const rule of WANTED.allow) {
-      expect(RELEASE).toContain(
-        rule.replace(/^Bash\((.*)v\*\)$/, "$1v<version>"),
-      );
-    }
+    expect(RELEASE).toContain('release-tag v<version> --commit "$RELEASE_SHA"');
   });
 
   it("appends each missing rule once and keeps everything else", () => {
-    const held = WANTED.allow[1];
+    const held = "Bash(git status)";
     const settings = {
       env: { TOKEN: "x" },
       permissions: { allow: ["Bash(mutex list:*)", held], ask: ["Bash(rm *)"] },
@@ -132,19 +128,13 @@ describe("/release:preflight", () => {
     const missing = program("");
     const merge = program(" > TEMP");
 
-    expect(jq(missing, settings)).toEqual(
-      WANTED.allow.filter((rule) => rule !== held),
-    );
+    expect(jq(missing, settings)).toEqual(WANTED.allow);
     const merged = jq(merge, settings) as typeof settings;
     expect(Object.keys(merged)).toEqual(["env", "permissions", "autoMode"]);
     expect(merged.env).toEqual(settings.env);
     expect(merged.autoMode).toEqual(settings.autoMode);
     expect(merged.permissions).toEqual({
-      allow: [
-        "Bash(mutex list:*)",
-        held,
-        ...WANTED.allow.filter((rule) => rule !== held),
-      ],
+      allow: ["Bash(mutex list:*)", held, ...WANTED.allow],
       ask: ["Bash(rm *)"],
     });
     expect(jq(merge, merged)).toEqual(merged);
@@ -156,27 +146,20 @@ describe("/release:preflight", () => {
   });
 });
 
-it("prepares publisher rules for the installed helper and exact subcommand", () => {
-  const helper = fs.realpathSync(
-    path.join(PREFLIGHT, "../../bin/agent-tags.mjs"),
-  );
+it("prepares rules that name no plugin version", () => {
   const rules = (client: string) => {
     const result = spawnSync(
       process.execPath,
-      [helper, "permissions", client],
-      { encoding: "utf8" },
+      [path.join(PREFLIGHT, "../../bin/agent-tags.mjs"), "permissions", client],
+      { encoding: "utf8", env: { ...process.env, HOME: "/home/me" } },
     );
     expect(result.status).toBe(0);
     return result.stdout.trim();
   };
-  expect(JSON.parse(rules("claude")).permissions).toEqual({
-    allow: [...WANTED.allow, "Bash(node " + helper + " publish --commit *)"],
-  });
+  expect(JSON.parse(rules("claude"))).toEqual({ permissions: WANTED });
   expect(rules("codex")).toBe(
-    "prefix_rule(pattern=" +
-      JSON.stringify(["node", helper, "publish", "--commit"]) +
-      ', decision="allow")\n' +
-      'prefix_rule(pattern=["gw","push","--tag"], decision="allow")',
+    'host_executable(name="release-tag", paths=["/home/me/.local/bin/release-tag"])\n' +
+      'prefix_rule(pattern=["release-tag"], decision="allow")',
   );
 });
 
@@ -184,20 +167,22 @@ describe("Codex release rules", () => {
   let cwd: string;
   let home: string;
   let target: string;
+  let launcher: string;
   beforeEach(() => {
     cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "preflight-")));
     home = path.join(cwd, "codex home");
     target = path.join(home, "rules/release.rules");
+    launcher = path.join(cwd, ".local/bin/release-tag");
     // The test job runs before the Codex CLI is installed.
     fs.writeFileSync(
       path.join(cwd, "codex"),
       `#!/bin/sh
 set -eu
-test "$1 $2 $3" = "execpolicy check --rules"
-grep -q 'publish.*--commit' "$4"
-grep -q 'gw.*push.*--tag' "$4"
+test "$1 $2 $3 $4" = "execpolicy check --resolve-host-executables --rules"
+grep -q 'host_executable(name="release-tag"' "$5"
+grep -q 'prefix_rule(pattern=."release-tag".' "$5"
 echo "$*" >> checks
-if grep -q 'forbidden' "$4"; then
+if grep -q 'forbidden' "$5"; then
   echo '{"decision":"forbidden"}'
 else
   echo '{"decision":"allow"}'
@@ -214,6 +199,7 @@ fi
       encoding: "utf8",
       env: {
         ...process.env,
+        HOME: cwd,
         CODEX_HOME: home,
         PATH: cwd + path.delimiter + process.env.PATH,
       },
@@ -230,30 +216,48 @@ fi
     const plan = preview();
     expect(plan.target).toBe(target);
     expect(plan.missing).toHaveLength(2);
+    expect(plan.launcher).toBe(launcher);
+    expect(fs.existsSync(launcher)).toBe(false);
     expect(fs.existsSync(target)).toBe(false);
     expect(run("sh", "-c", plan.install).status).toBe(0);
     expect(fs.readFileSync(target, "utf8")).toBe(
       plan.missing.join("\n") + "\n",
     );
     const checks = fs.readFileSync(path.join(cwd, "checks"), "utf8");
-    expect(checks).toContain(target + " -- node ");
-    expect(checks).toContain(target + " -- gw push --tag v1.2.3");
-    expect(preview()).toEqual({ target, missing: [] });
+    expect(checks).toContain(target + " -- release-tag publish --commit ");
+    expect(checks).toContain(target + " -- " + launcher + " v1.2.3 ");
+    expect(fs.readFileSync(launcher, "utf8")).toBe(
+      fs.readFileSync(path.join(PREFLIGHT, "launcher.sh"), "utf8"),
+    );
+    expect(fs.statSync(launcher).mode & 0o777).toBe(0o755);
+    expect(preview()).toEqual({ target, missing: [], launcher: null });
+  });
+
+  it("updates its own launcher and refuses to replace another program", () => {
+    expect(run("sh", "-c", preview().install).status).toBe(0);
+    fs.appendFileSync(launcher, "# older\n");
+    const plan = preview();
+    expect(plan).toMatchObject({ missing: [], launcher });
+    expect(run("sh", "-c", plan.install).status).toBe(0);
+    expect(preview().launcher).toBe(null);
+    fs.writeFileSync(launcher, "#!/bin/sh\n");
+    const result = run(process.execPath, CODEX, "user");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Another program");
+    expect(fs.readFileSync(launcher, "utf8")).toBe("#!/bin/sh\n");
   });
 
   it("adds only the missing project rule and preserves existing text", () => {
     expect(run("git", "init", "-q").status).toBe(0);
     const project = path.join(cwd, ".codex/rules/release.rules");
-    const [publisher, push] = preview("project").missing;
+    const [pin, allow] = preview("project").missing;
     fs.mkdirSync(path.dirname(project), { recursive: true });
-    const held = "# keep this\n" + push;
+    const held = "# keep this\n" + allow;
     fs.writeFileSync(project, held);
     const plan = preview("project");
-    expect(plan).toMatchObject({ target: project, missing: [publisher] });
+    expect(plan).toMatchObject({ target: project, missing: [pin] });
     expect(run("sh", "-c", plan.install).status).toBe(0);
-    expect(fs.readFileSync(project, "utf8")).toBe(
-      held + "\n" + publisher + "\n",
-    );
+    expect(fs.readFileSync(project, "utf8")).toBe(held + "\n" + pin + "\n");
     expect(fs.existsSync(target)).toBe(false);
   });
 
@@ -263,7 +267,7 @@ fi
     fs.writeFileSync(target, "# someone edited this");
     expect(run("sh", "-c", plan.install).status).toBe(1);
     expect(fs.readFileSync(target, "utf8")).toBe("# someone edited this");
-    const deny = 'prefix_rule(pattern=["gw"], decision="forbidden")\n';
+    const deny = 'prefix_rule(pattern=["release-tag"], decision="forbidden")\n';
     fs.writeFileSync(target, deny);
     const result = run(process.execPath, CODEX, "user");
     expect(result.status).toBe(1);

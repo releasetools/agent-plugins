@@ -4,8 +4,13 @@ description: Plan and publish signed project tags for confirmed release commits,
 argument-hint: "impact --base TARGET_SHA --commit REVIEW_SHA | plan --commit SHA ... | publish --commit SHA ... --repository URL | missing --since SHA --until SHA"
 ---
 
-Resolve `../../bin/agent-tags.mjs` relative to this file. From the repository
-checkout run `node <absolute-helper> <command> <arguments>`.
+From the repository checkout run `release-tag <command> <arguments>`.
+
+Run `release-tag` by name, as its own command, so the permission rule covers it.
+Claude Code puts it on `PATH`. In Codex, `release:preflight` installs it in
+`~/.local/bin`; write out that absolute path when `PATH` lacks the directory.
+Where neither exists, run `../../bin/release-tag` beside this plugin's skills by
+its absolute path, and the client asks first.
 
 Use `impact --base TARGET_SHA --commit REVIEW_SHA` before merge, with both
 full commits available locally. It reads the policy of the prospective merge

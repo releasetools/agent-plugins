@@ -1,9 +1,5 @@
 {
   "permissions": {
-    "allow": [
-      "Bash(git tag --sign v*)",
-      "Bash(git verify-tag v*)",
-      "Bash(gw push --tag v*)"
-    ]
+    "allow": ["Bash(release-tag *)"]
   }
 }

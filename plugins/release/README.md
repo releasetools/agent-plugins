@@ -74,10 +74,21 @@ each reads the shared rules as part of its workflow.
 The release skill's own pre-approval lasts the turn that started the release,
 and a release spends several waiting on checks. Claude Code's auto mode then
 refuses to push the tag, since the push publishes. `/release:preflight user`
-adds [the rules that let it through](skills/preflight/rules.json) to
+adds [the rule that lets it through](skills/preflight/rules.json) to
 `~/.claude/settings.json`, and `/release:preflight project` to the
 repository's `.claude/settings.json`, which reaches every machine that clones
-it once committed. It shows every missing line and asks first.
+it once committed. It shows the missing line and asks first.
+
+The rule allows `release-tag`, the plugin's own command, by name. It holds no
+plugin version, so you run preflight once and not after each upgrade.
+
+| Command                                             | Tags                                                |
+| --------------------------------------------------- | --------------------------------------------------- |
+| `release-tag v<version> --commit SHA`               | one commit, where `release_tag_by` is unset         |
+| `release-tag publish --commit SHA --repository URL` | each project's version, with `release_tag_by: user` |
+
+Both sign the tag, refuse a commit that is not on the release branch and never
+move a tag. `publish` also needs your approval in `release.json` and green checks.
 
 ### Codex
 
@@ -89,11 +100,10 @@ Codex home. Run `$release:preflight project` for one trusted checkout.
 | `user`    | `${CODEX_HOME:-$HOME/.codex}/rules/release.rules` |
 | `project` | `.codex/rules/release.rules` at the checkout root |
 
-Preflight shows the file and asks before adding missing rules. They allow
-`gw push --tag` and the installed helper's `publish --commit` command.
-Pass the confirmed target repository as the final `--repository URL`
-argument to the publisher. Run preflight again after an upgrade changes
-the helper's path.
+Codex puts no plugin command on `PATH`. Preflight therefore also installs
+[a launcher](skills/preflight/launcher.sh) at `~/.local/bin/release-tag`, which
+runs the newest installed version. The rules allow that file and no other of the
+same name. Preflight shows both changes and asks first.
 
 Codex checks permission to write the file separately. If that check blocks
 the write or times out, run the command preflight prints in your terminal.
@@ -117,12 +127,9 @@ installs it with `release`; in Codex, install it yourself.
 `release` also needs [releasetools/cli](https://github.com/releasetools/cli)
 v0.4.0 or newer for the checks and bump
 (`brew install releasetools/tap/releasetools-cli`), and authenticated `gh`
-for the pull request and workflows. Manual releases with the `tag` trigger
-also require [git-worktrees](https://github.com/MihaiBojin/worktrees) 0.15.0 or
-newer and Git 2.46 or newer. Check these before preparation. The signed tag is
-published with `gw push --tag v<version>` to `checkout.defaultRemote`, or the
-sole remote when that setting is absent. That remote must match the release
-remote. A refusal stops the release.
+for the pull request and workflows. The signed tag is published with
+`release-tag` to `checkout.defaultRemote`, or the sole remote when that setting is
+absent. That remote must match the release remote. A refusal stops the release.
 
 ## What it reads
 

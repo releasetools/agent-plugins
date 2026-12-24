@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+#
+# release-tag - sign, push and confirm release tags.
+#
+# One command name that stays the same across plugin versions, so one
+# permission rule covers it. The remote and tag checks come from
+# releasetools/cli (src/git.bash).
+#
+#   release-tag v<version> --commit SHA   tag one confirmed release commit
+#   release-tag publish|plan|impact|...   run that agent-tags.mjs command
+#
+set -euo pipefail
+
+helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/agent-tags.mjs"
+
+fail() {
+  printf 'ERROR: %s\n' "$@" >&2
+  exit 1
+}
+
+# checkout.defaultRemote, or the sole remote. Never a guess between several.
+release_remote() {
+  local remote remotes
+  remotes="$(git remote)"
+  remote="$(git config --get checkout.defaultRemote || true)"
+  if [ -z "$remote" ]; then
+    [ "$(printf '%s' "$remotes" | grep -c '')" = 1 ] ||
+      fail "expected one remote; choose with: git config checkout.defaultRemote <name>"
+    remote="$remotes"
+  fi
+  printf '%s\n' "$remotes" | grep -Fxq -- "$remote" || fail "no remote named '$remote'"
+  printf '%s\n' "$remote"
+}
+
+# The object a remote ref names, or nothing when the remote says there is no
+# such ref. Any other answer is a refusal, so a network error never reads as "free".
+remote_oid() {
+  local listing status=0
+  listing="$(git ls-remote --exit-code --refs -- "$1" "$2")" || status=$?
+  case "$status" in
+  0) printf '%s\n' "${listing%%[[:space:]]*}" ;;
+  2) ;;
+  *) fail "could not ask the remote about $2 (git exited $status)" ;;
+  esac
+}
+
+if [[ "${1-}" != v[0-9]* ]]; then
+  exec node "$helper" "$@"
+fi
+
+tag="$1"
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.+-]?[0-9A-Za-z][0-9A-Za-z.+-]*)?$ ]] ||
+  fail "'$tag' is not a version tag, such as v1.2.3"
+[ "$#" = 3 ] && [ "$2" = --commit ] || fail "usage: release-tag v<version> --commit SHA"
+commit="$3"
+[[ "$commit" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || fail "expected a full commit SHA"
+[ "$(git cat-file -t "$commit")" = commit ] || fail "$commit is not a commit"
+ref="refs/tags/$tag"
+git check-ref-format "$ref" || fail "'$tag' is not a valid tag name"
+
+# A repository that names who tags its releases goes through that owner.
+policy="$(node "$helper" policy --commit "$commit")"
+owner="$(node -p 'JSON.parse(process.argv[1]).policy ?? ""' "$policy")"
+branch="$(node -p 'JSON.parse(process.argv[1]).branch ?? ""' "$policy")"
+case "$owner" in
+'') ;;
+user) fail "release_tag_by is user: run release-tag publish --commit $commit --repository URL" ;;
+*) fail "release_tag_by is $owner: its workflow creates the tag" ;;
+esac
+
+remote="$(release_remote)"
+url="$(git remote get-url --push --all -- "$remote")"
+[ "$(printf '%s\n' "$url" | grep -c '')" = 1 ] || fail "'$remote' pushes to more than one place"
+if [ -z "$branch" ]; then
+  branch="$(git ls-remote --symref -- "$url" HEAD | sed -n 's#^ref: refs/heads/\(.*\)[[:space:]]HEAD$#\1#p')" || true
+  [ -n "$branch" ] || fail "could not read the default branch of '$remote'"
+fi
+tip="$(remote_oid "$url" "refs/heads/$branch")"
+[ -n "$tip" ] || fail "'$remote' has no branch '$branch'"
+git fetch --quiet --no-tags --no-write-fetch-head --refmap= -- "$url" "refs/heads/$branch"
+git merge-base --is-ancestor "$commit" "$tip" || fail "$commit is not on '$branch' at '$remote'"
+
+published="$(remote_oid "$url" "$ref")"
+local_tag="$(git rev-parse --quiet --verify "$ref" || true)"
+if [ -n "$published" ] && [ "$published" != "$local_tag" ]; then
+  fail "$tag already exists on '$remote'; releases do not move tags"
+fi
+# A failed push leaves the tag behind, so a retry reuses it when it is the same release.
+if [ -z "$local_tag" ]; then
+  git tag --sign "$tag" "$commit" --message "$tag"
+fi
+[ "$(git rev-parse "$ref^{commit}")" = "$commit" ] || fail "$tag exists here and names another commit"
+git verify-tag "$tag" || fail "$tag has no signature that verifies"
+oid="$(git rev-parse "$ref")"
+
+if [ -z "$published" ]; then
+  git push --no-follow-tags -- "$remote" "$oid:$ref"
+  [ "$(remote_oid "$url" "$ref")" = "$oid" ] || fail "could not confirm $tag on '$remote'"
+fi
+printf 'published %s %s\n' "$tag" "$commit"
