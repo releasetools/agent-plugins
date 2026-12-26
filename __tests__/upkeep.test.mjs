@@ -197,6 +197,20 @@ describe("verdict", () => {
     ).toEqual(["7.0.6 → 7.1.2"]);
   });
 
+  it("reads each version of a grouped Dependabot update", () => {
+    const body =
+      "Bumps the updates group with 2 updates: [a](u) and [b](u).\n\nUpdates `a` from 4.4.0 to 4.4.1\n<li>moved from 1.0 to 9.0</li>\n\nUpdates `b` from 5.6.0 to 7.1.0\n";
+    expect(
+      verdict(pull({ title: "Bump the updates group with 2 updates", body }), {
+        preventMajor: true,
+      }),
+    ).toMatchObject({
+      status: "ask",
+      part: "major",
+      versions: ["4.4.0 → 4.4.1", "5.6.0 → 7.1.0"],
+    });
+  });
+
   it("names the checks that did not pass, and the files to read closely", () => {
     const ruled = verdict(
       pull({

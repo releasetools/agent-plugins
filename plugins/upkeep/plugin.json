@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "upkeep",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Merge every Renovate and Dependabot update that can merge across your GitHub owners, fix the ones that fail, and list what is left",
   "author": {
     "name": "ReleaseTools",

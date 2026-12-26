@@ -209,9 +209,22 @@ repository whose runs cancel each other.
    Cancelled again because no runner took it: `gw ci-retry <number> --wait`, from
    a checkout. Cancelled again for another cause: treat it as failed.
 
-2. **A failed check, a conflict, or a branch that is behind:** ask the bot for
-   one rebase per run. Renovate reads no comments. It rebases when the box in its
-   description is ticked:
+2. **A failed check, a conflict, or a branch that is behind:** ask the bot in
+   `author` for one rebase per run.
+
+   Dependabot takes it as a comment:
+
+   ```bash
+   gh pr comment <number> --repo <repository> --body '@dependabot rebase'
+   ```
+
+   Its reply can settle it at once. When it says that the base commit has not
+   changed, a rebase does nothing: go on to 3. When it says that someone else
+   edited the branch, comment `@dependabot recreate` if the edits are yours, and
+   mark the row 🙋 if they are not, since that drops them.
+
+   Renovate reads no comments. It rebases when the box in its description is
+   ticked, or, without that box, when the title starts with `rebase!`:
 
    ```bash
    gh pr view <number> --repo <repository> --json body --jq .body |
@@ -219,11 +232,10 @@ repository whose runs cancel each other.
      gh pr edit <number> --repo <repository> --body-file -
    ```
 
-   Without that box, start the title with `rebase!`. For Dependabot, comment
-   `@dependabot rebase`. Wait up to an hour for a new head, in the background,
-   and meanwhile read the log and work on other rows. When the log shows that the
-   base branch has the same fault, a rebase cannot clear it: fix the base branch
-   first, in a pull request of its own, and then ask for the rebase.
+   Wait up to an hour for a new head, in the background, and meanwhile read the
+   log and work on other rows. When the log shows that the base branch has the
+   same fault, a rebase cannot clear it: fix the base branch first, in a pull
+   request of its own, and then ask for the rebase.
 
 3. **Still failing:** read the log with `gh run view <run-id> --log-failed`, or
    the bot's comment on a failed `renovate/artifacts`. Fix the cause in a new
@@ -235,6 +247,11 @@ repository whose runs cancel each other.
      each version you pick, and check that its release date meets the repository's
      minimum release age: a package manager can ignore the setting silently.
    - Code or config the update breaks: change it as the release notes say.
+   - A secret that is empty, or a token that may not write, on a Dependabot pull
+     request: GitHub withholds both from its runs, reruns included. Mark the row
+     🙋 and ask for the secret to be added to the repository's Dependabot secrets,
+     by name. Never push a commit to get around it: that hands the repository's
+     secrets to the updated package.
 
 Leave it to CI to run the updated packages; they do not run on this machine.
 Never pass a check by weakening it: no skipped test, no loosened rule, no
