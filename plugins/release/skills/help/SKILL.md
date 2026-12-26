@@ -8,12 +8,13 @@ Tell the user this, in your own words but no longer, and run nothing. Name
 each entry the way their client invokes it: `/release:release` in Claude Code,
 `$release:release` in Codex.
 
-- `/release:release <version> [--path <dir>]` - run a release's steps in
+- `/release:release [<version>] [--path <dir>]` - run a release's steps in
   order: the prechecks, the changelog entry, the version bump, the pull
   request and its checks, the merge, the wait for the merged commit to go
   green, and publication. Asking for a release in plain words, such as "cut a
   release, version 1.2.3", runs the same steps. The version is bare, `1.2.3`;
-  `v1.2.3` is its tag
+  `v1.2.3` is its tag. Without a version, it asks you to choose patch, minor or
+  major, and recommends one from the commits since the last release
 - `/release:tag` checks a review's release impact, plans or publishes exact tags for confirmed release commits and audits a first-parent range.
 - `/release:configure-repo [tag | dispatch | both] [--skip-guards]` - declare what
   starts a release's publish workflow, pushing the tag or dispatching the
@@ -44,7 +45,7 @@ whether a tag push or a dispatch starts it, and the command that sets the
 project's version.
 
 It stops at the first refusal rather than working around it, and it never
-moves a tag, forces anything, or releases a version nobody named.
+moves a tag, forces anything, or releases a version nobody chose.
 
 The note skills need Node.js 24 or newer and `git`; pull request operations
 also need `gh`. `write` and `prepare` word their entries with

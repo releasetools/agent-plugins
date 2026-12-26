@@ -42,14 +42,18 @@ Use `/release:<skill>` in Claude Code and `$release:<skill>` in Codex.
 | `write`          | `[--pr <number>] [--base <ref>] [--path <dir>] [--none]`        | Write this change's note into the pull request and changelog                      |
 | `prepare`        | `<version> [--path <dir>] [--at <rev>]`                         | Collate a release's changelog entry                                               |
 | `tag`            | `impact`, `plan`, `publish`, or `missing` with exact commit IDs | Plan and publish confirmed release tags or audit a history range                  |
-| `release`        | `<version> [--path <dir>]`                                      | Run a release through publication                                                 |
+| `release`        | `[<version>] [--path <dir>]`                                    | Run a release through publication                                                 |
 | `propose`        |                                                                 | Ask before releasing what is due, where `[release] auto = true`                   |
 | `configure-repo` | `[tag \| dispatch \| both] [--skip-guards]`                     | Configure the publish workflow and the pull request guards through a pull request |
 | `preflight`      | `[user \| project]`                                             | Configure the selected client’s publishing permissions                            |
 | `help`           |                                                                 | List the skills and their requirements                                            |
 
 Asking for a release in plain words, such as "cut a release, version 1.2.3",
-runs `release`. `configure-repo` and `preflight` run only when called by name.
+runs `release`. Without a version, `release` asks you to choose patch, minor or
+major. It recommends one from the commit types since the last release, and
+judges by title and size where a commit has no type.
+
+`configure-repo` and `preflight` run only when called by name.
 `write` and `prepare` can run independently; neither publishes a release.
 Both read the [shared release-note rules](references/release-notes.md) before
 drafting. The rules are an internal reference with no slash command.
@@ -375,7 +379,7 @@ ever disagree, `CHANGELOG.md` is the one that went through review.
 ## What it will not do
 
 Move a tag, force anything, stash your work, delete an unmerged branch, retry a
-failed check in the hope that it passes, or release a version nobody named.
+failed check in the hope that it passes, or release a version nobody chose.
 
 Where a publish workflow fails after it has already uploaded, the answer is to
 re-run that workflow, not to re-tag.
