@@ -126,20 +126,25 @@ function partBetween(from, to) {
   return from[1] !== to[1] ? "minor" : "patch";
 }
 
-/** Each version pair: Renovate's `a → b` table rows, or Dependabot's title. */
+/**
+ * Each version pair: Renovate's `a → b` table rows, or Dependabot's `from a to
+ * b` in the title, the first line, and a line for each update in a group.
+ */
 function versionPairs(title, body) {
-  const rows = body.split("\n").filter((line) => line.startsWith("|"));
+  const lines = body.split("\n");
+  const rows = lines.filter((line) => line.startsWith("|"));
+  const updates = lines.filter((line) => line.startsWith("Updates `"));
   return [
     ...rows.join("\n").matchAll(/`([^`\n]+)`\s*(?:→|->)\s*`([^`\n]+)`/gu),
-    ...`${title}\n${body.split("\n", 1)[0]}`.matchAll(
-      /\bfrom\s+(\S+)\s+to\s+(\S+?)\.?(?=\s|$)/giu,
-    ),
+    ...[title, lines[0], ...updates]
+      .join("\n")
+      .matchAll(/\bfrom\s+(\S+)\s+to\s+(\S+?)\.?(?=\s|$)/giu),
   ].map(([, before, after]) => [before, after]);
 }
 
 /**
- * The largest semver part an update moves. Null when no pair reads as two versions, such
- * as a digest update.
+ * The largest semver part an update moves. Null when no pair reads as two
+ * versions, such as a digest update.
  */
 export function updatePart(title, body) {
   const rank = { patch: 1, minor: 2, major: 3 };

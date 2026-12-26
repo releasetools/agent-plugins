@@ -2,6 +2,10 @@
 
 Newest release first. Each says what changed, and the choices behind it.
 
+## 0.3.1 - 2026-12-26
+
+`/upkeep:sweep` reads each version in a grouped Dependabot update, so it weighs the majors in one, and `--prevent-major-upgrades` asks about them. When Dependabot answers that a rebase would change nothing, the agent fixes the failure instead of waiting. It asks you for a secret that GitHub withholds from Dependabot's runs.
+
 ## 0.3.0 - 2026-12-26
 
 `/upkeep:sweep` merges every Renovate and Dependabot update whose CI passed and whose diff reads clean, including majors and those that Renovate's config leaves to a person. For a major, the agent reads the release notes and searches the repository for what they break. Where a repository deploys through a label or a command before it merges, the agent asks once for that repository.

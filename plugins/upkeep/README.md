@@ -70,7 +70,8 @@ Archived repositories are left out.
   they break. It asks you when the diff shows a package, a source or an install
   script the update does not explain, or when a break applies that it cannot fix
   or that CI does not cover.
-- **Reruns** cancelled checks, and asks the bot for one rebase when CI failed.
+- **Reruns** cancelled checks, and asks the bot for one rebase when CI failed: a
+  `@dependabot rebase` comment, or the checkbox in Renovate's description.
 - **Fixes** what still fails, such as a lockfile or a renamed option, in a new
   commit on the update's branch. After two attempts it gives the branch back.
 - **Upgrades** the package behind a Dependabot alert that no pull request covers,
