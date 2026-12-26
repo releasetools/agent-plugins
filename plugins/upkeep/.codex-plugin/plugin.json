@@ -1,7 +1,7 @@
 {
   "name": "upkeep",
-  "version": "0.2.0",
-  "description": "Merge safe Renovate and Dependabot updates across your GitHub owners, and list what waits for a person",
+  "version": "0.3.0",
+  "description": "Merge every Renovate and Dependabot update that can merge across your GitHub owners, fix the ones that fail, and list what is left",
   "author": {
     "name": "ReleaseTools",
     "url": "https://github.com/releasetools"
@@ -12,21 +12,22 @@
   "keywords": ["dependencies", "renovate", "dependabot", "security", "github"],
   "interface": {
     "displayName": "upkeep",
-    "shortDescription": "Merge safe dependency updates across your repositories",
-    "longDescription": "Find every open Renovate and Dependabot pull request across the GitHub owners named in ~/.claude/upkeep.json. Merge the minor and patch updates that touch only manifests, lockfiles and workflows, passed CI and read clean, and list the rest with the reason each waits for a person, along with open Dependabot alerts.",
+    "shortDescription": "Merge and fix dependency updates across your repositories",
+    "longDescription": "Find every open Renovate and Dependabot pull request across the GitHub owners named in ~/.claude/upkeep.json, and merge each one whose CI passed and whose diff reads clean, majors included. Rerun cancelled CI, rebase and fix what fails, and upgrade the packages behind open Dependabot alerts. A status table shows what is left and what each needs. --dry-run only shows the table, and --prevent-major-upgrades asks before each major.",
     "developerName": "ReleaseTools",
     "category": "Developer Tools",
     "capabilities": [
       "Find open Renovate and Dependabot pull requests across GitHub owners",
-      "Rule on which updates can merge without a person, and say why the rest cannot",
-      "Read each diff for packages, sources or scripts a version bump does not explain",
-      "List open Dependabot alerts with the pull request that fixes each, or none"
+      "Merge the updates whose CI passed, after reading each diff and what each major breaks",
+      "Rerun cancelled CI, and rebase or fix the updates that fail",
+      "Find out whether an upgrade clears each open Dependabot alert, and open it",
+      "Show what is left, with the question or the blocker for each"
     ],
     "websiteURL": "https://github.com/releasetools/agent-plugins/tree/main/plugins/upkeep#readme",
     "defaultPrompt": [
       "Sweep my dependency updates.",
-      "Merge the safe Renovate pull requests.",
-      "Which Dependabot alerts have no fix open?"
+      "Show my open Renovate pull requests without merging any.",
+      "Fix the Dependabot alerts that an upgrade clears."
     ]
   }
 }

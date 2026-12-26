@@ -17,6 +17,15 @@ import {
 } from "../plugins/upkeep/bin/upkeep.mjs";
 
 const passed = [{ status: "COMPLETED", conclusion: "SUCCESS" }];
+const run = (conclusion, startedAt, name = "build") => ({
+  name,
+  workflowName: "CI",
+  status: "COMPLETED",
+  conclusion,
+  startedAt,
+  detailsUrl: `https://ci/${name}`,
+});
+const aging = { context: "renovate/stability-days", state: "PENDING" };
 const renovate = (from, to, automerge = "Enabled.") =>
   `| Package | Change |\n|---|---|\n| x | \`${from}\` → \`${to}\` |\n\n🚦 **Automerge**: ${automerge}`;
 const pull = (overrides = {}) => ({
@@ -67,6 +76,41 @@ describe("ciState", () => {
     expect(ciState(passed)).toBe("passed");
     expect(ciState([...passed, { status: "IN_PROGRESS" }])).toBe("pending");
     expect(ciState([...passed, { state: "FAILURE" }])).toBe("failed");
+    expect(ciState([...passed, run("CANCELLED", "t1")])).toBe("cancelled");
+  });
+
+  it("reads only the newest run of each check", () => {
+    expect(ciState([run("CANCELLED", "t1"), run("SUCCESS", "t2")])).toBe(
+      "passed",
+    );
+    expect(ciState([run("SUCCESS", "t2"), run("FAILURE", "t1")])).toBe(
+      "passed",
+    );
+    expect(ciState([run("SUCCESS", "t1"), run("FAILURE", "t2")])).toBe(
+      "failed",
+    );
+    expect(
+      ciState([run("CANCELLED", "t1"), run("SUCCESS", "t2", "other")]),
+    ).toBe("cancelled");
+  });
+
+  it("counts a queued rerun as the newest, though it has no start time", () => {
+    const queued = {
+      ...run("", "0001-01-01T00:00:00Z"),
+      status: "QUEUED",
+    };
+    expect(ciState([run("SUCCESS", "t1"), queued])).toBe("pending");
+  });
+
+  it("counts Renovate's own checks only when they fail", () => {
+    const own = (context, state) => ({ context, state });
+    expect(ciState([own("renovate/stability-days", "SUCCESS")])).toBe("none");
+    expect(
+      ciState([...passed, own("renovate/stability-days", "PENDING")]),
+    ).toBe("passed");
+    expect(ciState([...passed, own("renovate/artifacts", "FAILURE")])).toBe(
+      "failed",
+    );
   });
 });
 
@@ -91,28 +135,80 @@ describe("beyondManifests", () => {
 });
 
 describe("verdict", () => {
-  it("merges a clean minor update", () => {
-    expect(verdict(pull())).toMatchObject({ verdict: "merge", reasons: [] });
+  it.each([
+    ["a minor update", {}],
+    ["a major update", { body: renovate("1.2.0", "2.0.0") }],
+    ["a digest", { body: renovate("abc1234", "def5678") }],
+    [
+      "one Renovate leaves to a person",
+      { body: renovate("1.2.0", "1.3.0", "Disabled by config.") },
+    ],
+    ["an unstable one whose CI passed", { mergeStateStatus: "UNSTABLE" }],
+  ])("merges %s once CI passed", (_, overrides) => {
+    expect(verdict(pull(overrides))).toMatchObject({
+      status: "merge",
+      reasons: [],
+    });
   });
 
   it.each([
-    [{ body: renovate("1.2.0", "2.0.0") }, "major update"],
+    ["fix", { statusCheckRollup: [run("FAILURE", "t1")] }, "CI failed"],
+    ["fix", { statusCheckRollup: [run("CANCELLED", "t1")] }, "CI cancelled"],
+    ["fix", { mergeStateStatus: "DIRTY", statusCheckRollup: [] }, "conflicts"],
+    ["fix", { mergeStateStatus: "BEHIND" }, "behind"],
+    ["wait", { statusCheckRollup: [{ status: "QUEUED" }] }, "CI pending"],
+    ["wait", { mergeStateStatus: "UNKNOWN" }, "still working out"],
+    ["ask", { statusCheckRollup: [] }, "CI none"],
+    ["ask", { mergeStateStatus: "BLOCKED" }, "merge state BLOCKED"],
+    ["ask", { isDraft: true }, "draft"],
     [
-      { body: renovate("1.2.0", "1.3.0", "Disabled by config.") },
-      "Renovate config",
+      "blocked",
+      { statusCheckRollup: [...passed, aging] },
+      "minimum release age not met",
     ],
-    [
-      { files: [{ path: "src/a.ts" }] },
-      "touches more than manifests: src/a.ts",
-    ],
-    [{ statusCheckRollup: [] }, "CI none"],
-    [{ mergeStateStatus: "BLOCKED" }, "merge state BLOCKED"],
-    [{ isDraft: true }, "draft"],
-    [{ changedFiles: 101 }, "lists 2 of 101 changed files"],
-  ])("sends %o to review", (overrides, reason) => {
+  ])("gives %s to %o", (status, overrides, reason) => {
     const ruled = verdict(pull(overrides));
-    expect(ruled.verdict).toBe("review");
+    expect(ruled.status).toBe(status);
     expect(ruled.reasons.join("; ")).toContain(reason);
+  });
+
+  it("asks about a major, or a version it cannot read, when told to", () => {
+    const status = (body, overrides) =>
+      verdict(pull({ body, ...overrides }), { preventMajor: true }).status;
+    expect(status(renovate("1.2.0", "1.3.0"))).toBe("merge");
+    expect(status(renovate("1.2.0", "2.0.0"))).toBe("ask");
+    expect(status(renovate("abc1234", "def5678"))).toBe("ask");
+    // Settle the question before spending a fix on it.
+    expect(
+      status(renovate("1.2.0", "2.0.0"), {
+        statusCheckRollup: [run("FAILURE", "t1")],
+      }),
+    ).toBe("ask");
+  });
+
+  it("lists each version change once, readable or not", () => {
+    const body = `${renovate("~> 5", ">= 5")}\n| y | \`v1.0.0\` → \`v1.1.0\` |\n| y | \`v1.0.0\` → \`v1.1.0\` |\n\nNotes: \`1.0.0\` → \`2.0.0\``;
+    expect(verdict(pull({ body }))).toMatchObject({
+      versions: ["~> 5 → >= 5", "v1.0.0 → v1.1.0"],
+      part: "minor",
+    });
+    expect(
+      verdict(pull({ title: "Bump x from 7.0.6 to 7.1.2", body: "" })).versions,
+    ).toEqual(["7.0.6 → 7.1.2"]);
+  });
+
+  it("names the checks that did not pass, and the files to read closely", () => {
+    const ruled = verdict(
+      pull({
+        statusCheckRollup: [run("SUCCESS", "t1"), run("FAILURE", "t1", "lint")],
+        files: [{ path: "package.json" }, { path: "src/a.ts" }],
+        changedFiles: 101,
+      }),
+    );
+    expect(ruled.checks).toEqual([
+      { name: "lint", state: "failed", url: "https://ci/lint" },
+    ]);
+    expect(ruled.outside).toEqual(["src/a.ts", "99 files GitHub did not list"]);
   });
 });
 
@@ -147,7 +243,8 @@ describe("main", () => {
     const home = scratch();
     settings(home, '{"owners": ["octo"]}');
     const bin = scratch();
-    // A stand-in for gh that answers the four calls the sweep makes.
+    // A stand-in for gh that answers the four calls the sweep makes, and
+    // refuses to list anything that could include an archived repository.
     const answers = {
       search: [
         { number: 7, repository: { nameWithOwner: "octo/app" }, url: "u7" },
@@ -158,12 +255,16 @@ describe("main", () => {
         [
           {
             number: 3,
+            html_url: "a3",
             dependency: {
-              package: { name: "x" },
+              package: { name: "x", ecosystem: "npm" },
               manifest_path: "package.json",
+              relationship: "transitive",
+              scope: "runtime",
             },
             security_advisory: { severity: "high", ghsa_id: "GHSA-1" },
             security_vulnerability: {
+              vulnerable_version_range: "< 1.3.0",
               first_patched_version: { identifier: "1.3.0" },
             },
           },
@@ -173,7 +274,7 @@ describe("main", () => {
     const gh = path.join(bin, "gh");
     writeFileSync(
       gh,
-      `#!${process.execPath}\nconst a = ${JSON.stringify(answers)};\nconst k = process.argv[2];\nconst out = k === "search" && process.argv.includes("app/dependabot") ? [] : a[k];\nprocess.stdout.write(JSON.stringify(out));\n`,
+      `#!${process.execPath}\nconst a = ${JSON.stringify(answers)};\nconst k = process.argv[2];\nconst live = { search: "--archived=false", repo: "--no-archived" }[k];\nif (live && !process.argv.includes(live)) process.exit(1);\nconst out = k === "search" && process.argv.includes("app/dependabot") ? [] : a[k];\nprocess.stdout.write(JSON.stringify(out));\n`,
     );
     chmodSync(gh, 0o755);
 
@@ -182,7 +283,7 @@ describe("main", () => {
     let printed = "";
     let errors = "";
     try {
-      const code = main(["sweep"], {
+      const code = main(["sweep", "--prevent-major-upgrades"], {
         stdout: { write: (text) => (printed += text) },
         stderr: { write: (text) => (errors += text) },
         home,
@@ -197,23 +298,31 @@ describe("main", () => {
       {
         repository: "octo/app",
         number: 7,
-        verdict: "merge",
+        status: "merge",
         author: "app/renovate",
       },
     ]);
     expect(result.alerts).toMatchObject([
       {
         repository: "octo/app",
+        url: "a3",
         package: "x",
+        ecosystem: "npm",
+        relationship: "transitive",
+        scope: "runtime",
+        vulnerable: "< 1.3.0",
         patched: "1.3.0",
         pullRequest: "u7",
       },
     ]);
   });
 
-  it("refuses anything but sweep", () => {
-    expect(main([], { stdout: { write() {} }, stderr: { write() {} } })).toBe(
-      2,
-    );
-  });
+  it.each([[[]], [["merge"]], [["sweep", "--prevent-majors"]]])(
+    "refuses %j",
+    (argv) => {
+      expect(
+        main(argv, { stdout: { write() {} }, stderr: { write() {} } }),
+      ).toBe(2);
+    },
+  );
 });
