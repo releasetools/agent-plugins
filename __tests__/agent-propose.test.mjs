@@ -176,6 +176,14 @@ describe("check", () => {
     ]);
   });
 
+  it("reads a break declared in a commit's footer", () => {
+    repository(["fix: a bug\n\nBREAKING CHANGE: pass --new instead"]);
+    expect(decide().decision).toMatchObject({
+      part: "major",
+      version: "0.3.0",
+    });
+  });
+
   it("stops before anything else without the approval", () => {
     repository(["feat: a thing"]);
     approve(home, checkout, false);

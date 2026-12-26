@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import {
   HelperError,
+  changesIn,
   commitsInRange,
   increment,
   previousRelease,
@@ -108,10 +109,10 @@ export function check(dir) {
     };
   }
 
-  const commits = commitsInRange(dir, `${previous.base}..HEAD`).filter(
-    (commit) => !commit.merge,
-  );
-  const part = requiredPart(commits);
+  const range = `${previous.base}..HEAD`;
+  const commits = commitsInRange(dir, range).filter((commit) => !commit.merge);
+  // changesIn reads the bodies, where a BREAKING CHANGE footer is.
+  const part = requiredPart(changesIn(dir, range));
   const current = previous.tag.match(/\d+\.\d+\.\d+\S*$/u)?.[0] ?? null;
   if (part === null) {
     reasons.push(`no change since ${previous.tag} calls for a release`);

@@ -576,8 +576,10 @@ const {
   ConfigError,
   IGNORED,
   MISSPELLED,
+  compareVersions,
   newestReleaseTag,
   projectTagPrefixes,
+  parseVersion,
   parseYaml,
   settingsFrom,
 } = createRequire(import.meta.url)("./releasetools-config.cjs");
@@ -1154,8 +1156,8 @@ export function noteInRange(cwd, range) {
 // Commands
 // ---------------------------------------------------------------------------
 
-function commandCommits(shared) {
-  const { cwd, since, subtree, stdout } = shared;
+/** Where the range starts: --since, else the previous release, else null. */
+function startOf({ cwd, since, subtree }) {
   const previous = since
     ? { tag: since, base: since, skipped: [] }
     : previousRelease(cwd, subtree);
@@ -1166,6 +1168,12 @@ function commandCommits(shared) {
         "Pass --since <commit> with the commit the previous release was cut from.",
     );
   }
+  return previous;
+}
+
+function commandCommits(shared) {
+  const { cwd, subtree, stdout } = shared;
+  const previous = startOf(shared);
   const tag = previous?.tag ?? null;
   const range = previous ? `${previous.base}..HEAD` : "HEAD";
 
@@ -1199,6 +1207,96 @@ function commandCommits(shared) {
   return EXIT_OK;
 }
 
+/** How many untyped commits `next` lists: enough to judge the size of a release. */
+const UNTYPED_LIMIT = 10;
+
+/** The version the project's manifest declares, or null when it has none to read. */
+function manifestVersion(cwd, subtree) {
+  const root = repositoryRoot(cwd);
+  const project = projectsIn(root, readConfig(cwd)).find(
+    ({ path: directory }) => directory === (subtree ?? ""),
+  );
+  const file = project?.manifests[0];
+  if (!file) {
+    return null;
+  }
+  try {
+    return versionIn(
+      file,
+      fs.readFileSync(path.join(root, project.path, file), "utf8"),
+    );
+  } catch {
+    // A manifest can leave its version to the build, which is no refusal here.
+    return null;
+  }
+}
+
+/**
+ * The versions a release can take, and the part its commit titles suggest.
+ *
+ * Short on purpose: a model reads it to ask one question, so typed commits
+ * are counted and only the largest untyped ones are listed.
+ */
+function commandNext(shared) {
+  const { cwd, subtree, stdout } = shared;
+  const previous = startOf(shared);
+  const range = previous ? `${previous.base}..HEAD` : "HEAD";
+  const current = previous?.tag.match(/\d+\.\d+\.\d+\S*$/)?.[0] ?? null;
+  const released = parseVersion(current);
+
+  // changesIn reads the bodies, where a BREAKING CHANGE footer is.
+  const changes = changesIn(cwd, range, subtree);
+  const part = requiredPart(changes);
+  const known = new Set(
+    changes
+      .filter(({ declares }) => declares.known || declares.breaking)
+      .map(({ sha }) => sha),
+  );
+  const untyped = commitsInRange(cwd, range, subtree)
+    .filter((commit) => !commit.merge && !known.has(commit.sha))
+    .sort(
+      (one, other) =>
+        other.insertions + other.deletions - one.insertions - one.deletions,
+    );
+
+  const declared = manifestVersion(cwd, subtree);
+  const moved =
+    released !== null &&
+    parseVersion(declared) !== null &&
+    compareVersions(parseVersion(declared), released) > 0;
+
+  write(
+    stdout,
+    JSON.stringify(
+      {
+        previousTag: previous?.tag ?? null,
+        versions:
+          released === null
+            ? null
+            : {
+                patch: increment(current, "patch"),
+                minor: increment(current, "minor"),
+                major: `${released.major + 1}.0.0`,
+              },
+        // Under 0.y.z a break costs a minor, as increment has it.
+        suggested: part === "major" && released?.major === 0 ? "minor" : part,
+        pending: moved ? declared : null,
+        commits: changes.length,
+        untyped: untyped.length,
+        largestUntyped: untyped
+          .slice(0, UNTYPED_LIMIT)
+          .map(
+            ({ sha, subject, files, insertions, deletions }) =>
+              `${sha} ${subject} (${files} files, +${insertions} -${deletions})`,
+          ),
+      },
+      null,
+      2,
+    ),
+  );
+  return EXIT_OK;
+}
+
 function commandEvidence(sha, shared) {
   const { cwd, pulls, stdout, stderr } = shared;
   const evidence = evidenceFor(cwd, sha);
@@ -1216,12 +1314,16 @@ function commandEvidence(sha, shared) {
 }
 
 /** Every commit on the branch, with what each declares about itself. */
-export function changesIn(cwd, range) {
+export function changesIn(cwd, range, subtree = null) {
   const log = git(
-    ["log", "--reverse", `--format=${RECORD}%h${FIELD}%s${FIELD}%b`, range],
-    {
-      cwd,
-    },
+    [
+      "log",
+      "--reverse",
+      `--format=${RECORD}%h${FIELD}%s${FIELD}%b`,
+      range,
+      ...(subtree ? ["--", subtree] : []),
+    ],
+    { cwd },
   );
   const changes = [];
   for (const record of log.split(RECORD)) {
@@ -1728,6 +1830,13 @@ A release, from the changes that went into it:
       commit. Clears the scratch file, so a run that fails leaves nothing to
       publish.
 
+  node ${invocation} next [--since <tag>]
+      The patch, minor and major versions after the previous tag, as JSON,
+      with the part the commit titles suggest, null when none calls for a
+      release, and the largest ${UNTYPED_LIMIT} commits whose title says no type. pending
+      is the manifest's version when it is already past the previous tag.
+      Writes nothing.
+
   node ${invocation} evidence <sha> [--pulls]
       One commit's message, stat, file list and patch, as JSON, with what the
       change declares about itself: the type and scope from the subject, and
@@ -1746,6 +1855,7 @@ A release, from the changes that went into it:
       first.
 
   --path <dir>
+      On 'next': the project being released.
       On 'commits' and 'section': draft for one subtree instead of the whole
       repository. The range covers only commits touching it, the entry lands
       in <dir>/CHANGELOG.md, and the scratch file is its own, so a subtree
@@ -1819,6 +1929,8 @@ export function main(argv, options = {}) {
     switch (command) {
       case "commits":
         return commandCommits(shared);
+      case "next":
+        return commandNext(shared);
       case "evidence":
         if (!positionals[1]) {
           throw new HelperError("'evidence' needs a commit", EXIT_USAGE);

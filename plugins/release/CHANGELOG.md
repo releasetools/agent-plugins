@@ -5,6 +5,16 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.23.0 - 2026-12-26
+
+### Added
+
+`/release:release` without a version asks you to choose patch, minor or major, and shows the number each one gives. It recommends one from the commit types since the last release, and judges by title and size where a commit has no type. Where the changes already bumped the manifest, it recommends that version.
+
+### Fixed
+
+`/release:propose` counts a `BREAKING CHANGE` footer as a breaking change. It read only commit titles, so it proposed a `fix:` commit with that footer as a patch.
+
 ## 0.22.0 - 2026-12-24
 
 ### Added

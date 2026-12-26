@@ -271,6 +271,100 @@ describe("what is in scope", () => {
   });
 });
 
+describe("the versions a release can take next", () => {
+  function since(tag: string, messages: string[]) {
+    const root = repository();
+    commit(root, "Released", { "a.txt": "one\n" });
+    git(root, ["tag", tag]);
+    messages.forEach((message, index) =>
+      commit(root, message, { [`${index}.txt`]: "one\ntwo\n" }),
+    );
+    return root;
+  }
+
+  it.each([
+    ["v1.2.3", ["docs: x", "fix: y"], "patch"],
+    ["v1.2.3", ["fix: x", "feat: y"], "minor"],
+    ["v1.2.3", ["feat!: x", "fix: y"], "major"],
+    ["v1.2.3", ["fix: x\n\nBREAKING CHANGE: do y"], "major"],
+    ["v0.2.3", ["feat!: x"], "minor"],
+    ["v1.2.3", ["docs: x"], null],
+  ])("after %s, %j suggests %s", (tag, messages, suggested) => {
+    const next = json(since(tag, messages), ["next"]);
+
+    expect(next.suggested).toBe(suggested);
+    expect(next.untyped).toBe(0);
+  });
+
+  it("offers a real major under 0.y.z, for the user to choose", () => {
+    const next = json(since("v0.2.3", ["feat!: x"]), ["next"]);
+
+    expect(next.versions).toEqual({
+      patch: "0.2.4",
+      minor: "0.3.0",
+      major: "1.0.0",
+    });
+  });
+
+  it("lists only the largest commits whose title says no type", () => {
+    const root = since("v1.0.0", [
+      "fix: typed",
+      ...Array.from({ length: 11 }, (_, index) => `Change ${index}`),
+    ]);
+    commit(root, "Rewrite", { "big.txt": "x\n".repeat(50) });
+
+    const next = json(root, ["next"]);
+
+    expect(next.commits).toBe(13);
+    expect(next.untyped).toBe(12);
+    expect(next.largestUntyped).toHaveLength(10);
+    expect(next.largestUntyped[0]).toMatch(
+      /^[0-9a-f]+ Rewrite \(1 files, \+50 -0\)$/,
+    );
+  });
+
+  it("reports a version the manifest already moved to", () => {
+    const root = since("v1.0.0", ["feat: x"]);
+    declare(
+      root,
+      "projects:\n  - path: ./\n    manifest: package.json\n    changelog: CHANGELOG.md\n",
+    );
+    const manifest = path.join(root, "package.json");
+
+    fs.writeFileSync(manifest, '{"version":"1.0.0"}');
+    expect(json(root, ["next"]).pending).toBeNull();
+    fs.writeFileSync(manifest, '{"version":"1.1.0"}');
+    expect(json(root, ["next"]).pending).toBe("1.1.0");
+  });
+
+  it("covers one project, and leaves the scratch file alone", () => {
+    const root = since("one/v1.0.0", []);
+    commit(root, "fix: one", { "one/package.json": '{"version":"1.0.0"}' });
+    commit(root, "feat!: two", { "two/package.json": '{"version":"1.0.0"}' });
+    declare(
+      root,
+      'projects:\n  - path: [one, two]\n    manifest: package.json\n    tag: "{project}/v{version}"\n',
+    );
+    fs.writeFileSync(scratchPath(root, "one"), "drafted\n");
+
+    const next = json(root, ["next", "--path", "one"]);
+
+    expect(next.previousTag).toBe("one/v1.0.0");
+    expect(next.suggested).toBe("patch");
+    expect(fs.readFileSync(scratchPath(root, "one"), "utf8")).toBe("drafted\n");
+  });
+
+  it("offers no version before the first release", () => {
+    const root = repository();
+    commit(root, "feat: first", { "a.txt": "one\n" });
+
+    const next = json(root, ["next"]);
+
+    expect(next.previousTag).toBeNull();
+    expect(next.versions).toBeNull();
+  });
+});
+
 describe("one commit's evidence", () => {
   it("hands over the patch, so the message can be checked against it", () => {
     const root = repository();
