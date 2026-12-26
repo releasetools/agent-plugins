@@ -55,8 +55,8 @@
     {
       "name": "upkeep",
       "source": "./plugins/upkeep",
-      "description": "Merge safe Renovate and Dependabot updates across your GitHub owners, and list what waits for a person",
-      "version": "0.2.0",
+      "description": "Merge every Renovate and Dependabot update that can merge across your GitHub owners, fix the ones that fail, and list what is left",
+      "version": "0.3.0",
       "author": {
         "name": "ReleaseTools",
         "url": "https://github.com/releasetools"

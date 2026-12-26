@@ -2,6 +2,18 @@
 
 Newest release first. Each says what changed, and the choices behind it.
 
+## 0.3.0 - 2026-12-26
+
+`/upkeep:sweep` merges every Renovate and Dependabot update whose CI passed and whose diff reads clean, including majors and those that Renovate's config leaves to a person. For a major, the agent reads the release notes and searches the repository for what they break. Where a repository deploys through a label or a command before it merges, the agent asks once for that repository.
+
+The agent reruns cancelled checks, asks the bot for one rebase when CI failed, and then fixes the cause. It opens an upgrade for each Dependabot alert that one clears. A table shows the status of each update as the work goes, and what the rest need from you.
+
+`--dry-run` shows the table and changes nothing. `--prevent-major-upgrades` asks you before each major.
+
+A check that a newer run replaced no longer counts as failed.
+
+BREAKING CHANGE: majors, and updates that Renovate's config left to you, now merge without asking. Pass `--prevent-major-upgrades` to be asked about majors, as [the upgrade file](.releasetools/mind-the-diff/0.3.0.md) says.
+
 ## 0.2.0 - 2026-12-22
 
 `/upkeep:sweep` reads the GitHub owners from `owners` in `~/.claude/upkeep.json`, and in `upkeep.json` in `$CODEX_HOME` or `~/.codex`. An agent guards writes to its own directory, so the owners stay the user's choice.

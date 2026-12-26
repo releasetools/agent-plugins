@@ -35,11 +35,11 @@ hermes plugins install releasetools/agent-plugins/plugins/release
 
 ## What is published
 
-| Plugin    | What it does                                                         |
-| --------- | -------------------------------------------------------------------- |
-| `mutex`   | Guard a shared resource with a distributed lock, using the mutex CLI |
-| `release` | Write release notes, prepare changelogs, and cut releases            |
-| `upkeep`  | Merge safe Renovate and Dependabot updates across your GitHub owners |
+| Plugin    | What it does                                                            |
+| --------- | ----------------------------------------------------------------------- |
+| `mutex`   | Guard a shared resource with a distributed lock, using the mutex CLI    |
+| `release` | Write release notes, prepare changelogs, and cut releases               |
+| `upkeep`  | Merge and fix Renovate and Dependabot updates across your GitHub owners |
 
 For upgrade guidance, follow the [mind-the-diff convention](https://github.com/releasetools/conventions/blob/main/conventions/mind-the-diff.md). Any coding agent can read the tool's upgrade files.
 

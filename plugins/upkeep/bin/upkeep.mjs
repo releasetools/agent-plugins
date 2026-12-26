@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Lists the open Renovate and Dependabot pull requests, and the open Dependabot
-// alerts, across the GitHub owners named in the user's settings, and rules on
-// which pull requests are safe to merge without a person. It reads and never
-// writes: the skill merges, so every merge is a command the user's permission
+// alerts, across the GitHub owners named in the user's settings, and says what
+// each pull request needs before it can merge. It reads and never writes: the
+// skill fixes and merges, so every change is a command the user's permission
 // rules see.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -11,7 +11,7 @@ import path from "node:path";
 
 export const BOTS = ["app/renovate", "app/dependabot"];
 
-// Files a dependency update may touch and still be merged unread.
+// Files a dependency update is expected to touch.
 const MANIFESTS = new Set([
   ".mise.toml",
   ".pre-commit-config.yaml",
@@ -43,7 +43,17 @@ const MANIFESTS = new Set([
   "yarn.lock",
 ]);
 
-const MERGEABLE = new Set(["CLEAN", "HAS_HOOKS"]);
+// The merge states that a rule in verdict() covers, or that need no rule.
+const KNOWN_STATES = new Set([
+  "BEHIND",
+  "CLEAN",
+  "DIRTY",
+  "HAS_HOOKS",
+  "UNKNOWN",
+  "UNSTABLE",
+]);
+
+const RELEASE_AGE = "renovate/stability-days";
 
 export class UpkeepError extends Error {}
 
@@ -116,21 +126,25 @@ function partBetween(from, to) {
   return from[1] !== to[1] ? "minor" : "patch";
 }
 
+/** Each version pair: Renovate's `a → b` table rows, or Dependabot's title. */
+function versionPairs(title, body) {
+  const rows = body.split("\n").filter((line) => line.startsWith("|"));
+  return [
+    ...rows.join("\n").matchAll(/`([^`\n]+)`\s*(?:→|->)\s*`([^`\n]+)`/gu),
+    ...`${title}\n${body.split("\n", 1)[0]}`.matchAll(
+      /\bfrom\s+(\S+)\s+to\s+(\S+?)\.?(?=\s|$)/giu,
+    ),
+  ].map(([, before, after]) => [before, after]);
+}
+
 /**
- * The largest semver part an update moves: Renovate's `a → b` table rows, or
- * Dependabot's `from a to b`. Null when no pair reads as two versions, such
- * as a digest update, which then goes to a person.
+ * The largest semver part an update moves. Null when no pair reads as two versions, such
+ * as a digest update.
  */
 export function updatePart(title, body) {
   const rank = { patch: 1, minor: 2, major: 3 };
   let largest = null;
-  const pairs = [
-    ...`${body}`.matchAll(/`([^`\s]+)`\s*(?:→|->)\s*`([^`\s]+)`/gu),
-    ...`${title}\n${body.split("\n", 1)[0]}`.matchAll(
-      /\bfrom\s+(\S+)\s+to\s+(\S+?)\.?(?=\s|$)/giu,
-    ),
-  ];
-  for (const [, before, after] of pairs) {
+  for (const [before, after] of versionPairs(title, body)) {
     const from = parts(before);
     const to = parts(after);
     if (!from || !to) {
@@ -144,62 +158,107 @@ export function updatePart(title, body) {
   return largest;
 }
 
-/** passed, failed, pending, or none, from GitHub's statusCheckRollup. */
-export function ciState(rollup) {
-  if (rollup.length === 0) {
-    return "none";
+const finished = (check) => !check.status || check.status === "COMPLETED";
+
+/** passed, failed, cancelled or pending, for one check. */
+function outcome(check) {
+  const result = check.conclusion ?? check.state;
+  if (!finished(check) || ["PENDING", "EXPECTED"].includes(result)) {
+    return "pending";
   }
-  let state = "passed";
-  for (const check of rollup) {
-    const finished = check.status ? check.status === "COMPLETED" : true;
-    const outcome = check.conclusion ?? check.state;
-    if (!finished || ["PENDING", "EXPECTED"].includes(outcome)) {
-      state = "pending";
-    } else if (!["SUCCESS", "SKIPPED", "NEUTRAL"].includes(outcome)) {
-      return "failed";
-    }
+  if (result === "CANCELLED") {
+    return "cancelled";
   }
-  return state;
+  return ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(result)
+    ? "passed"
+    : "failed";
 }
 
-/** Whether a pull request can merge with nobody reading it, and why not. */
-export function verdict(pr) {
-  const reasons = [];
+/** The newest run of each check. GitHub also lists the runs it replaced. */
+function newest(rollup) {
+  // A queued run has no start time yet, and is newer than any finished one.
+  const started = (check) => (finished(check) ? (check.startedAt ?? "") : "~");
+  const runs = new Map();
+  for (const check of rollup) {
+    const key = `${check.workflowName ?? ""}/${check.name ?? check.context}`;
+    if (!runs.has(key) || started(check) >= started(runs.get(key))) {
+      runs.set(key, check);
+    }
+  }
+  return [...runs.values()];
+}
+
+const isRenovates = (check) => `${check.context}`.startsWith("renovate/");
+
+/** passed, failed, cancelled, pending, or none, from statusCheckRollup. */
+export function ciState(rollup) {
+  const states = newest(rollup)
+    // Renovate's own checks say nothing about the code unless they fail.
+    .filter((check) => !isRenovates(check) || outcome(check) === "failed")
+    .map(outcome);
+  return (
+    ["failed", "pending", "cancelled", "passed"].find((state) =>
+      states.includes(state),
+    ) ?? "none"
+  );
+}
+
+/**
+ * What a pull request needs before it merges:
+ *
+ * - merge: nothing but a read of its diff;
+ * - fix: work an agent can try;
+ * - wait: a result that is on its way;
+ * - ask: an answer from the user;
+ * - blocked: something neither can change.
+ */
+export function verdict(pr, { preventMajor = false } = {}) {
   const part = updatePart(pr.title, pr.body ?? "");
-  const ci = ciState(pr.statusCheckRollup ?? []);
+  const checks = newest(pr.statusCheckRollup ?? []);
+  const ci = ciState(checks);
+  const state = pr.mergeStateStatus;
+  const aging = checks.some(
+    (check) => check.context === RELEASE_AGE && outcome(check) === "pending",
+  );
+  // The first rule that applies sets the status, and each one adds its reason.
+  const held = [
+    [aging, "blocked", "minimum release age not met"],
+    [pr.isDraft, "ask", "draft"],
+    [preventMajor && part === "major", "ask", "major update"],
+    [preventMajor && part === null, "ask", "may be major: no version reads"],
+    [state === "DIRTY", "fix", "conflicts with its base branch"],
+    [state === "BEHIND", "fix", "behind its base branch"],
+    [ci === "failed" || ci === "cancelled", "fix", `CI ${ci}`],
+    [ci === "pending", "wait", "CI pending"],
+    [state === "UNKNOWN", "wait", "GitHub is still working out if it merges"],
+    [ci === "none", "ask", "CI none"],
+    [!KNOWN_STATES.has(state), "ask", `merge state ${state}`],
+  ].filter(([applies]) => applies);
+
   const files = (pr.files ?? []).map((file) => file.path);
-  if (pr.isDraft) {
-    reasons.push("draft");
-  }
-  if (part === null) {
-    reasons.push("no version change reads from the title or body");
-  } else if (part === "major") {
-    reasons.push("major update");
-  }
-  if (/🚦 \*\*Automerge\*\*: Disabled/u.test(pr.body ?? "")) {
-    reasons.push("the repository's Renovate config leaves it to a person");
-  }
-  if (pr.changedFiles !== undefined && files.length < pr.changedFiles) {
-    // GitHub lists at most 100 files; the rest cannot be checked.
-    reasons.push(`lists ${files.length} of ${pr.changedFiles} changed files`);
-  }
-  const beyond = beyondManifests(files);
-  if (beyond.length > 0) {
-    const shown = beyond.slice(0, 3).join(", ");
-    const more = beyond.length > 3 ? ` and ${beyond.length - 3} more` : "";
-    reasons.push(`touches more than manifests: ${shown}${more}`);
-  }
-  if (ci !== "passed") {
-    reasons.push(`CI ${ci}`);
-  }
-  if (!MERGEABLE.has(pr.mergeStateStatus)) {
-    reasons.push(`merge state ${pr.mergeStateStatus}`);
+  const outside = beyondManifests(files);
+  if (pr.changedFiles > files.length) {
+    // GitHub lists at most 100 files.
+    outside.push(`${pr.changedFiles - files.length} files GitHub did not list`);
   }
   return {
-    verdict: reasons.length === 0 ? "merge" : "review",
-    reasons,
+    status: held[0]?.[1] ?? "merge",
+    reasons: held.map(([, , reason]) => reason),
     part,
+    versions: [
+      ...new Set(
+        versionPairs(pr.title, pr.body ?? "").map((pair) => pair.join(" → ")),
+      ),
+    ],
     ci,
+    checks: checks
+      .filter((check) => outcome(check) !== "passed")
+      .map((check) => ({
+        name: check.name ?? check.context,
+        state: outcome(check),
+        url: check.detailsUrl ?? check.targetUrl ?? null,
+      })),
+    outside,
   };
 }
 
@@ -228,8 +287,8 @@ function required(result, what) {
 const PR_FIELDS =
   "headRefOid,mergeStateStatus,isDraft,files,changedFiles,statusCheckRollup,body,title";
 
-/** The sweep: every open bot pull request with a verdict, and open alerts. */
-export function sweep(names) {
+/** The sweep: every open bot pull request with its status, and open alerts. */
+export function sweep(names, options) {
   const pulls = [];
   for (const author of BOTS) {
     const found = required(
@@ -270,7 +329,7 @@ export function sweep(names) {
         author,
         title: pr.title,
         head: pr.headRefOid,
-        ...verdict(pr),
+        ...verdict(pr, options),
       });
     }
   }
@@ -309,10 +368,15 @@ export function sweep(names) {
         alerts.push({
           repository: nameWithOwner,
           number: alert.number,
+          url: alert.html_url,
           package: name,
+          ecosystem: alert.dependency.package.ecosystem,
           manifest: alert.dependency.manifest_path,
+          relationship: alert.dependency.relationship,
+          scope: alert.dependency.scope,
           severity: alert.security_advisory.severity,
           advisory: alert.security_advisory.ghsa_id,
+          vulnerable: alert.security_vulnerability.vulnerable_version_range,
           patched:
             alert.security_vulnerability.first_patched_version?.identifier ??
             null,
@@ -336,12 +400,18 @@ export function main(
     home = os.homedir(),
   } = {},
 ) {
-  if (argv.length !== 1 || argv[0] !== "sweep") {
-    stderr.write("usage: upkeep.mjs sweep\n");
+  const [command, ...flags] = argv;
+  const preventMajor = flags.length > 0;
+  if (
+    command !== "sweep" ||
+    flags.some((flag) => flag !== "--prevent-major-upgrades")
+  ) {
+    stderr.write("usage: upkeep.mjs sweep [--prevent-major-upgrades]\n");
     return 2;
   }
   try {
-    stdout.write(`${JSON.stringify(sweep(owners(home)), null, 2)}\n`);
+    const found = sweep(owners(home), { preventMajor });
+    stdout.write(`${JSON.stringify(found, null, 2)}\n`);
     return 0;
   } catch (error) {
     if (error instanceof UpkeepError || error instanceof SyntaxError) {
