@@ -49,7 +49,8 @@ with any pull request that lands there, so they cannot widen what gets merged.
 ## What you see
 
 One row for each open pull request, first when the sweep starts, then as the work
-goes, and last for what is left:
+goes, and last for what is left. A legend of these symbols is printed above each
+table:
 
 |     | Means                                                              |
 | --- | ------------------------------------------------------------------ |
