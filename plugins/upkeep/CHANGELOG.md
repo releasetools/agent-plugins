@@ -2,6 +2,10 @@
 
 Newest release first. Each says what changed, and the choices behind it.
 
+## 0.3.4 - 2026-12-27
+
+`/upkeep:sweep` prints a legend of the status symbols above each table.
+
 ## 0.3.3 - 2026-12-27
 
 `/upkeep:sweep` upgrades the packages behind Dependabot alerts in one pull request for each lockfile, where it opened one for each package. It starts on them after the open pull requests are settled, so it does not repeat a fix that Dependabot already opened. An upgrade that fails CI is reverted, and the others still merge.
