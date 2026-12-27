@@ -11,6 +11,7 @@ import {
   beyondManifests,
   ciState,
   main,
+  namesPackage,
   owners,
   updatePart,
   verdict,
@@ -131,6 +132,17 @@ describe("beyondManifests", () => {
     expect(beyondManifests(["package.json", "src/index.js"])).toEqual([
       "src/index.js",
     ]);
+  });
+});
+
+describe("namesPackage", () => {
+  it("takes the whole name, not a part of another package's", () => {
+    const title = "Update dependency @cloudflare/vite-plugin to v2";
+    expect(namesPackage(title, "@cloudflare/vite-plugin")).toBe(true);
+    expect(namesPackage(title, "vite")).toBe(false);
+    expect(namesPackage("Bump vite from 6.4.5 to 6.4.6", "vite")).toBe(true);
+    expect(namesPackage("Bump `vite`, astro and x", "astro")).toBe(true);
+    expect(namesPackage("Bump `vite`, astro and x", "vite")).toBe(true);
   });
 });
 

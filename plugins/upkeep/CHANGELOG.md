@@ -2,6 +2,10 @@
 
 Newest release first. Each says what changed, and the choices behind it.
 
+## 0.3.2 - 2026-12-27
+
+`/upkeep:sweep` no longer counts a Dependabot alert as covered by a pull request for a package with a longer name. An update of `@cloudflare/vite-plugin` hid an alert for `vite`.
+
 ## 0.3.1 - 2026-12-26
 
 `/upkeep:sweep` reads each version in a grouped Dependabot update, so it weighs the majors in one, and `--prevent-major-upgrades` asks about them. When Dependabot answers that a rebase would change nothing, the agent fixes the failure instead of waiting. It asks you for a secret that GitHub withholds from Dependabot's runs.
