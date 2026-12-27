@@ -267,6 +267,11 @@ export function verdict(pr, { preventMajor = false } = {}) {
   };
 }
 
+/** Whether a title names this package: `vite`, and not `vite-plugin`. */
+export function namesPackage(title, name) {
+  return title.split(/[\s,`]+/u).includes(name);
+}
+
 function gh(...args) {
   const run = spawnSync("gh", args, {
     encoding: "utf8",
@@ -388,7 +393,7 @@ export function sweep(names, options) {
           pullRequest:
             pulls.find(
               (pr) =>
-                pr.repository === nameWithOwner && pr.title.includes(name),
+                pr.repository === nameWithOwner && namesPackage(pr.title, name),
             )?.url ?? null,
         });
       }
