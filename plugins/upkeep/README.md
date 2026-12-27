@@ -74,8 +74,8 @@ Archived repositories are left out.
   `@dependabot rebase` comment, or the checkbox in Renovate's description.
 - **Fixes** what still fails, such as a lockfile or a renamed option, in a new
   commit on the update's branch. After two attempts it gives the branch back.
-- **Upgrades** the package behind a Dependabot alert that no pull request covers,
-  in a pull request of its own, when an upgrade clears the alert.
+- **Upgrades** the packages behind Dependabot alerts that no pull request covers,
+  in one pull request for each lockfile, where an upgrade clears them.
 
 Where a repository ships through something other than a plain merge, such as a
 label that deploys first, it asks you once for that repository.

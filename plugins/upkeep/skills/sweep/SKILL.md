@@ -109,8 +109,8 @@ line that counts each status:
   to count from, so time does not clear it: name the Renovate
   config or the preset it extends, which has to set `minimumReleaseAge` to null for `lockFileMaintenance`.
 
-Add a 🔧 row for each package whose alerts have no pull request, and one line
-that counts the repositories with alerts switched off.
+Add a 🔧 row for each `manifest` with alerts that no pull request covers, with the
+number of packages and the highest severity, and one line that counts the repositories with alerts switched off.
 
 With `--dry-run`, stop here.
 
@@ -267,8 +267,11 @@ someone else's commit.
 
 ## 5. Upgrade what the alerts name
 
-Alerts for one package in one manifest are one job, at the highest patched
-version. Find out whether an upgrade clears it:
+Start here once the pull requests above are settled, and run the helper again:
+their merges clear alerts, and Dependabot opens fixes of its own where a
+repository lets it. The alerts left in one `manifest` are one job and one pull
+request. For each package in it, at its highest patched version, find out whether
+an upgrade clears it:
 
 1. Look for an open pull request that already moves it, such as a group or a
    lockfile update. If there is one, that row covers the alert.
@@ -279,11 +282,14 @@ version. Find out whether an upgrade clears it:
    when the constraints allow it, else the direct constraint, else the parent
    that holds it back.
 
-When one exists, make it on a branch `upkeep/<package>-<version>` by the rules of
-step 4, and open a pull request that names the advisory and follows the
-repository's conventions. It then merges like the rest: diff, CI, merge.
+Make the upgrades that exist in one branch, `upkeep/alerts-<directory>`, with a
+commit for each package, by the rules of step 4. Open one pull request that names
+each package, its versions and its advisories, and follows the repository's
+conventions. It then merges like the rest: diff, CI, merge. When one upgrade
+fails CI and you cannot fix it, revert its commit so that the others can merge,
+and give that package a ❌ row of its own.
 
-When none exists, the row is ❌: name the package that holds it back, or say that
+When no upgrade exists, the package gets a ❌ row: name the package that holds it back, or say that
 no patched version exists. Read the advisory and say whether this repository
 uses the part it describes.
 
