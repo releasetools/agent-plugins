@@ -5,6 +5,10 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.24.1 - 2026-12-29
+
+No changes since release/v0.24.0.
+
 ## 0.24.0 - 2026-12-29
 
 ### Added
