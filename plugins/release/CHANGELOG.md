@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.23.1 - 2026-12-29
+
+### Fixed
+
+`/release:release` works in a repository without `.releasetools.yaml`. It stopped with an error about a "multi-project repository". It now releases the repository as one project, tagged `v<version>`, and asks which files declare the version, whether there is a changelog, which workflow must be green and what publishes the release.
+
 ## 0.23.0 - 2026-12-26
 
 ### Added

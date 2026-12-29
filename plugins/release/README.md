@@ -178,6 +178,13 @@ inputs identify only the version and commit. The
 can create at most three new tags. Existing remote tags do not count.
 [GitHub Actions push events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push)
 
+A repository without the file can still be released. It counts as one project at
+its root, tagged `v{version}`, and the defaults above hold. `release` asks which
+files carry the version, whether there is a changelog, which workflow must be
+green and what publishes the release. It suggests what it finds in the
+repository. The answers hold for that release; `/release:configure-repo` writes
+them down.
+
 `bump` is the command the project declares for setting its version, which every
 ecosystem ships: `uv version {version}`, `npm version {version}
 --no-git-tag-version`, `cargo set-version {version}`. Nothing here parses or

@@ -505,7 +505,17 @@ async function main([command, ...args]) {
     if (!project || args.length !== Number(dispatch))
       throw Error("Expected check-project PROJECT [--commit SHA] [--dispatch]");
     const declared = declaration(commit);
-    const prefix = config.projectTagPrefix(declared?.projects ?? [], project);
+    const groups = declared?.projects ?? [];
+    // A repository that declares no project is one project, at its root.
+    if (!groups.length && path.posix.normalize(project + "/") !== "./")
+      throw Error(
+        project +
+          " is not declared: add it to projects in " +
+          config.CONFIG_FILE,
+      );
+    const prefix = groups.length
+      ? config.projectTagPrefix(groups, project)
+      : "";
     if (prefix)
       throw Error(
         "Full release prechecks cannot verify " +
