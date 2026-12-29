@@ -97,6 +97,44 @@ A repository declaring several projects releases one of them at a time. Take
 the one the user named, as `--path <dir>` or in words, and ask when they named
 none rather than guessing. `<path>` below is that project's `path`.
 
+### When the repository declares nothing
+
+`check-project` in step 1 prints `"configured": false` where the release branch
+has no `.releasetools.yaml`. That is not a refusal. The repository is one
+project at its root, tagged `v{version}`, and the defaults in the table hold.
+Four things have no default. Look each one up at `RELEASE_BASE`, then ask the
+user about all four at once, with AskUserQuestion where the client has it.
+Put what you found first, as the recommended answer:
+
+| ask                             | what to look up                                                                                                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| which files declare the version | `git grep -nF <version>` where the bump has landed, else the same for the previous version; offer all that declare it, lockfiles included, and none that only mention it |
+| whether it keeps a changelog    | a tracked `CHANGELOG.md`; without one, recommend notes in the pull request and the GitHub release only                                                                   |
+| which workflow must be green    | `gh run list --commit "$RELEASE_BASE" --event push --json workflowName,conclusion`, and its file; offer "none" too                                                       |
+| what publishes the release      | a workflow that a `v*` tag push starts; without one, recommend a GitHub release that you create after the tag                                                            |
+
+Wait for the answers. Never pick them yourself, and stop if the user gives
+none. Then use them wherever a step reads `manifest`, `changelog`, `checks` or
+`publish`, for this release only, with these differences:
+
+- **The version:** set it in every file the user confirmed, by hand or with the
+  ecosystem's own command, in place of `rt version::bump`. Then run the search
+  again for the previous version: no file that declares it may be left.
+- **No changelog:** in step 2, run the three passes of the prepare skill, but
+  not its `section` command, which creates `CHANGELOG.md`. Write the body to a
+  file in a temporary directory outside the checkout. That file is
+  `<scratchFile>`. Step 4 then has no changelog entry to verify.
+- **No changelog, and the version files already say `<version>`:** there is
+  nothing to commit. Write the body as above from the publication worktree,
+  then skip the rest of step 2, step 3 and the merge in step 4, and use
+  `RELEASE_BASE` as `RELEASE_SHA`.
+- **A GitHub release that you create:** once `release-tag` has confirmed the
+  tag, run
+  `gh release create v<version> --verify-tag --title v<version> --notes-file "<scratchFile>"`.
+
+End the release by saying that `/release:configure-repo` writes the settings
+down, so that the next release does not ask.
+
 ## The version
 
 The user gives it, bare: `0.1.2`. `v0.1.2` is the tag that names a release,
@@ -165,6 +203,7 @@ git -C "<main-worktree>" merge --ff-only "refs/remotes/origin/<default-branch>"
 The ancestry check refuses local commits that the remote does not contain,
 including a checkout ahead of the remote. A failed fetch stops the release.
 Now read `.releasetools.yaml` in the main checkout and resolve `<branch>`.
+Where there is none, `<branch>` is the default branch and `<path>` is `./`.
 Configuration in an unrelated feature worktree does not select the release.
 
 Resolve `../../bin/agent-tags.mjs` relative to this skill as `<tag-helper>`.
@@ -179,6 +218,8 @@ RELEASE_BASE=$(git rev-parse --verify "FETCH_HEAD^{commit}")
 node "<tag-helper>" check-project "<path>" --commit "$RELEASE_BASE" [--dispatch]
 ```
 
+Where it prints `"configured": false`,
+[ask for the settings](#when-the-repository-declares-nothing) before going on.
 Use the returned policy to select the publication owner. Under `github` or
 `ci`, only observe or explicitly dispatch its workflow. Under `user`, use the
 tag helper on the confirmed merge. A later choice to dispatch requires another

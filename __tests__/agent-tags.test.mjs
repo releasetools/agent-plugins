@@ -767,6 +767,31 @@ test("the full release checks every ownership mode before root-tag prechecks", (
   );
   expect(read("prepare")).toMatch(/declared tag namespace/);
 });
+test("a repository that declares no project releases its root", () => {
+  const undeclared = commit();
+  for (const root of [".", "./"])
+    expect(call("check-project", root, "--commit", undeclared)).toEqual({
+      project: root,
+      configured: false,
+      branch: null,
+      policy: null,
+    });
+  expect(call("check-project", ".", "--dispatch")).toMatchObject({
+    configured: false,
+  });
+  expect(() => call("check-project", "app")).toThrow(
+    /app is not declared.*\.releasetools\.yaml/,
+  );
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "release:\n  branch: stable\n",
+  );
+  commit();
+  expect(call("check-project", ".")).toMatchObject({
+    configured: true,
+    branch: "stable",
+  });
+});
 test("full release rejects mixed-template dispatch for an unprefixed project", () => {
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
