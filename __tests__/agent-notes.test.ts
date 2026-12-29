@@ -306,6 +306,47 @@ describe("the versions a release can take next", () => {
     });
   });
 
+  it("warns when nothing changed, and says how to prevent it", () => {
+    const next = json(since("v1.2.3", []), ["next"]);
+
+    expect(next.commits).toBe(0);
+    expect(next.noChanges.allowed).toBe(true);
+    expect(next.noChanges.message).toMatch(/^⚠️ .*since v1\.2\.3/);
+    expect(next.noChanges.message).toContain("allow_no_changes: false");
+    expect(next.noChanges.message).toContain(".releasetools.yaml");
+  });
+
+  it("refuses when nothing changed and the repository says so", () => {
+    const root = repository();
+    commit(root, "Released", {
+      ".releasetools.yaml": "release:\n  allow_no_changes: false\n",
+    });
+    git(root, ["tag", "v1.2.3"]);
+
+    const { noChanges } = json(root, ["next"]);
+
+    expect(noChanges.allowed).toBe(false);
+    expect(noChanges.message).toContain("allow_no_changes");
+  });
+
+  it("counts only the project's own commits as its changes", () => {
+    const root = repository();
+    commit(root, "Released", { "one/a.txt": "one\n", "two/a.txt": "one\n" });
+    git(root, ["tag", "v1.2.3"]);
+    commit(root, "fix: x", { "two/a.txt": "two\n" });
+
+    expect(json(root, ["next", "--path", "one"]).noChanges.allowed).toBe(true);
+    expect(json(root, ["next", "--path", "two"]).noChanges).toBeNull();
+  });
+
+  it("says nothing of the kind about changes, or a first release", () => {
+    const first = repository();
+    commit(first, "First", { "a.txt": "one\n" });
+
+    expect(json(first, ["next"]).noChanges).toBeNull();
+    expect(json(since("v1.2.3", ["docs: x"]), ["next"]).noChanges).toBeNull();
+  });
+
   it("lists only the largest commits whose title says no type", () => {
     const root = since("v1.0.0", [
       "fix: typed",
@@ -612,7 +653,7 @@ conventions:
     const config = readConfig(root);
 
     // A note written into a changelog nobody named is worse than one nobody
-    // wrote, so the commands say so and stop.
+    // wrote, so only the caller can name one.
     expect(config.found).toBe(false);
     expect(config.groups).toEqual([]);
     expect(config.ignoreFiles).toEqual([
@@ -1266,6 +1307,118 @@ describe("one change, from the branch it is on", () => {
 
     expect(result.wrote).toEqual([]);
     expect(result.skipped[0].why).toContain("collates");
+  });
+});
+
+describe("one change, where the repository declares nothing", () => {
+  const named = ["--changelog", "CHANGELOG.md", "--manifest", "package.json"];
+
+  function undeclared(tag = "v1.0.0") {
+    const root = repository();
+    commit(root, "feat: the project", {
+      "package.json": '{ "version": "1.1.0" }\n',
+      "CHANGELOG.md": "# Changelog\n\n## 1.0.0 - 2026-09-01\n\nFirst.\n",
+    });
+    git(root, ["tag", tag]);
+    git(root, ["switch", "--quiet", "--create", "change"]);
+    commit(root, "fix: refuse a bad ref", { "a.txt": "one\n" });
+    return root;
+  }
+
+  const changelog = (root: string) =>
+    fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
+
+  it("keeps the note for the pull request when no changelog is named", () => {
+    const root = undeclared();
+    const before = changelog(root);
+
+    const change = json(root, ["change", "--base", "main"]);
+    const result = json(
+      root,
+      ["note", "--base", "main", "--stdin"],
+      "It refuses a bad ref.\n",
+    );
+
+    expect(change.config.found).toBe(false);
+    expect(change.changes).toHaveLength(1);
+    expect(result.wrote).toEqual([]);
+    expect(result.skipped[0].why).toBe("declares no changelog");
+    expect(changelog(root)).toBe(before);
+    expect(fs.readFileSync(notePath(root), "utf8")).toContain("a bad ref");
+  });
+
+  it("writes the entry in the changelog the caller names", () => {
+    const root = undeclared();
+
+    const result = json(
+      root,
+      ["note", "--base", "main", "--stdin", ...named],
+      "It refuses a bad ref.\n",
+    );
+
+    expect(result.wrote).toHaveLength(1);
+    expect(result.wrote[0].version).toBe("1.1.0");
+    expect(changelog(root)).toMatch(
+      /## 1\.1\.0 - .*\n\n### Fixed\n\nIt refuses a bad ref\.\n\n## 1\.0\.0/,
+    );
+    expect(fs.existsSync(path.join(root, ".releasetools.yaml"))).toBe(false);
+  });
+
+  it.each(["v1.1.0", "api/v1.1.0"])(
+    "leaves the changelog alone where %s may be this version",
+    (tag) => {
+      const root = undeclared(tag);
+      const before = changelog(root);
+
+      const result = json(
+        root,
+        ["note", "--base", "main", "--stdin", ...named],
+        "It refuses a bad ref.\n",
+      );
+
+      expect(result.wrote).toEqual([]);
+      expect(result.skipped).toHaveLength(1);
+      expect(changelog(root)).toBe(before);
+    },
+  );
+
+  it("plans no upgrade file, since the repository adopted no convention", () => {
+    const root = undeclared();
+    commit(root, "feat!: drop a flag", { "b.txt": "one\n" });
+
+    const change = json(root, ["change", "--base", "main", ...named]);
+
+    expect(change.breaking).toBe(true);
+    expect(change.projects[0].upgradeFile).toBeNull();
+    expect(change.projects[0].upgradeFileWhy).toMatch(/no project is declared/);
+  });
+
+  it.each(["../CHANGELOG.md", "/tmp/CHANGELOG.md"])(
+    "refuses %s, which is outside the repository",
+    (file) => {
+      const result = run(undeclared(), [
+        "change",
+        "--base",
+        "main",
+        "--changelog",
+        file,
+        "--manifest",
+        "package.json",
+      ]);
+
+      expect(result.code).toBe(2);
+      expect(result.err).toMatch(/must be inside the repository/);
+    },
+  );
+
+  it("refuses a named changelog where the file declares the projects", () => {
+    const root = undeclared();
+    declare(root, "projects:\n  - path: ./\n    manifest: package.json\n");
+
+    const result = run(root, ["change", "--base", "main", ...named]);
+
+    expect(result.code).toBe(2);
+    expect(result.err).toMatch(/leave out --changelog/);
   });
 });
 

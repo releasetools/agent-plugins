@@ -5,6 +5,14 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.24.0 - 2026-12-29
+
+### Added
+
+`/release:release` warns when nothing changed since the previous release, then goes on without asking. To refuse such a release, set `allow_no_changes: false` under `release:` in `.releasetools.yaml`.
+
+`/release:write` works in a repository without `.releasetools.yaml`. It asks which changelog the note goes in, or whether it goes only in the pull request, and offers to save the answer in that file. Where nobody can answer, the note goes only in the pull request. It stopped before.
+
 ## 0.23.1 - 2026-12-29
 
 ### Fixed

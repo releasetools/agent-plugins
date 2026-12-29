@@ -42,7 +42,12 @@ each entry the way their client invokes it: `/release:release` in Claude Code,
 What each step needs comes from `.releasetools.yaml`: which branch a release
 is cut from, the workflow that has to be green, the workflow that publishes and
 whether a tag push or a dispatch starts it, and the command that sets the
-project's version. Without that file, `release` asks for what it cannot find.
+project's version. Without that file, `release` asks for what it cannot find,
+and `write` asks which changelog the note goes in and offers to save the
+answer there.
+
+A release that changes nothing since the previous one goes on with a warning.
+`allow_no_changes: false` under `release:` refuses it.
 
 It stops at the first refusal rather than working around it, and it never
 moves a tag, forces anything, or releases a version nobody chose.
