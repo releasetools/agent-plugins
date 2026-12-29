@@ -5,6 +5,14 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.25.0 - 2026-12-29
+
+### Added
+
+`/release:release` releases one project of a repository that declares several, with the tag prefix that `.releasetools.yaml` gives it, such as `app/v1.2.3`. It refused such a project before. A prefix needs `rt` 0.5.0 or newer.
+
+`release-tag` accepts a tag with a prefix, such as `release-tag app/v1.2.3 --commit SHA`, where `release_tag_by` is unset and the commit declares a project with that prefix.
+
 ## 0.24.1 - 2026-12-29
 
 No changes since release/v0.24.0.

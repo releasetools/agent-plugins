@@ -748,7 +748,7 @@ test("workflow audit keeps a project unconfirmed when only another tag has a suc
   const rows = execute("missing", "--since", start, "--until", sha).tags;
   expect(rows.find((r) => r.project === "b").state).toBe("unconfirmed");
 });
-test("the full release checks every ownership mode before root-tag prechecks", () => {
+test("the full release checks every ownership mode before the prechecks", () => {
   const read = (name) =>
     readFileSync(
       new URL(
@@ -775,6 +775,7 @@ test("a repository that declares no project releases its root", () => {
       configured: false,
       branch: null,
       policy: null,
+      tagPrefix: "",
     });
   expect(call("check-project", ".", "--dispatch")).toMatchObject({
     configured: false,
@@ -792,17 +793,24 @@ test("a repository that declares no project releases its root", () => {
     branch: "stable",
   });
 });
-test("full release rejects mixed-template dispatch for an unprefixed project", () => {
+test("full release names the project's tag prefix, and rejects a multi-project dispatch", () => {
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
     "release:\n  publish: publish.yml\n  trigger: [tag, dispatch]\nprojects:\n  - path: app\n    manifest: package.json\n    tag: 'v{version}'\n  - path: tools\n    manifest: package.json\n    tag: 'tools/v{version}'\n",
   );
   commit();
-  expect(call("check-project", "app")).toMatchObject({ project: "app" });
-  expect(() => call("check-project", "app", "--dispatch")).toThrow(
-    /multi-project dispatch/,
-  );
-  expect(() => call("check-project", "tools")).toThrow(/tools\/v\{version\}/);
+  expect(call("check-project", "app")).toMatchObject({
+    project: "app",
+    tagPrefix: "",
+  });
+  expect(call("check-project", "tools")).toMatchObject({
+    project: "tools",
+    tagPrefix: "tools/",
+  });
+  for (const project of ["app", "tools"])
+    expect(() => call("check-project", project, "--dispatch")).toThrow(
+      /multi-project dispatch/,
+    );
   expect(() => call("check-project", "undeclared")).toThrow(/declared path/);
   writeFileSync(
     path.join(cwd, ".releasetools.yaml"),
@@ -935,9 +943,10 @@ test("full releases read the branch and landed policy independently of HEAD", ()
   expect(call("check-project", ".", "--commit", main)).toMatchObject({
     policy: "user",
   });
-  expect(() => call("check-project", "a", "--commit", prefixed)).toThrow(
-    /a\/v\{version\}/,
-  );
+  expect(call("check-project", "a", "--commit", prefixed)).toMatchObject({
+    policy: "github",
+    tagPrefix: "a/",
+  });
   expect(
     call("check-project", ".", "--commit", landed, "--dispatch"),
   ).toMatchObject({ policy: "github" });

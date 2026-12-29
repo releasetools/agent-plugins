@@ -108,6 +108,7 @@ describe("/release:preflight", () => {
     expect(WANTED.allow).toEqual(["Bash(release-tag *)"]);
     for (const command of [
       'release-tag v1.2.3 --commit "$RELEASE_SHA"',
+      'release-tag app/v1.2.3 --commit "$RELEASE_SHA"',
       "release-tag publish --commit abc --repository https://example.com/a/b",
     ]) {
       expect(WANTED.allow.some((rule) => matches(rule, command))).toBe(true);
@@ -115,7 +116,7 @@ describe("/release:preflight", () => {
     for (const command of ["git push origin refs/tags/v1.2.3", "gw push"]) {
       expect(WANTED.allow.some((rule) => matches(rule, command))).toBe(false);
     }
-    expect(RELEASE).toContain('release-tag v<version> --commit "$RELEASE_SHA"');
+    expect(RELEASE).toContain('release-tag <tag> --commit "$RELEASE_SHA"');
   });
 
   it("appends each missing rule once and keeps everything else", () => {

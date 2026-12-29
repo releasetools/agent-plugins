@@ -88,6 +88,23 @@ test("signs and pushes the named commit, and a second run changes nothing", () =
   expect(published()).toBe(refs);
 });
 
+test("tags a project's prefix only where the commit declares it", () => {
+  const undeclared = landed();
+  refuses(/no project .* app\/v/, "app/v1.2.3", "--commit", undeclared);
+  writeFileSync(
+    path.join(cwd, ".releasetools.yaml"),
+    "projects:\n  - path: [app, web]\n    manifest: package.json\n    tag: '{project}/v{version}'\n",
+  );
+  const sha = landed();
+  refuses(/no project .* other\/v/, "other/v1.2.3", "--commit", sha);
+  refuses(/not a version tag/, "app/v1", "--commit", sha);
+  expect(published()).toBe("");
+  expect(run(script, "app/v1.2.3", "--commit", sha).stdout).toBe(
+    "published app/v1.2.3 " + sha + "\n",
+  );
+  expect(published()).toMatch(/\trefs\/tags\/app\/v1\.2\.3$/);
+});
+
 test("refuses to move a tag, here or on the remote", () => {
   const first = landed();
   expect(run(script, "v1.2.3", "--commit", first).status).toBe(0);

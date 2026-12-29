@@ -69,13 +69,15 @@ named workflow or use the dispatch procedure only when the user requested
 dispatch. Never create a tag directly under either. Unset, step 5 publishes
 with the declared trigger.
 
-For every release_tag_by value, resolve the selected project's declared
-tag template first. The `rt release::prechecks` and dispatch commands below
-support the root `v{version}` form. Stop before preparation if the selected
-namespace needs a different tag, or a multi-project declaration leaves it
-unspecified. Multi-project dispatch requires a project path in the workflow
-inputs. The dispatch command below accepts only version and commit, so it
-cannot dispatch a multi-project release, including one with a root tag.
+For every release_tag_by value, `check-project` in step 1 resolves the
+selected project's tag first, and prints what comes before `v` in it as
+`tagPrefix`. Below, `<tagPrefix>` is that text and `<tag>` is
+`<tagPrefix>v<version>`: `v0.1.2` for a single project, or `app/v0.1.2` where
+the project declares `{project}/v{version}`. `check-project` refuses a
+multi-project declaration that leaves the tag unspecified. Multi-project
+dispatch requires a project path in the workflow inputs. The dispatch command
+below accepts only version and commit, so it cannot dispatch a multi-project
+release, including one with a root tag.
 
 Under `tag`, step 5 signs and pushes the tag and the push starts `publish`.
 Under `dispatch`, step 5 runs `publish` with the version and the release
@@ -88,10 +90,6 @@ rules 24 to 29 say what each refuses.
 `{version}` is the bare version everywhere, with no `v`. `registry` names the
 distribution as the registry knows it, which is not always the repository's
 name or the package a reader imports.
-
-The full release procedure supports `v{version}`. The separate `tag` skill
-publishes declared project-prefixed tags for confirmed releases under
-`release_tag_by: user`.
 
 A repository declaring several projects releases one of them at a time. Take
 the one the user named, as `--path <dir>` or in words, and ask when they named
@@ -141,8 +139,8 @@ down, so that the next release does not ask.
 
 ## The version
 
-The user gives it, bare: `0.1.2`. `v0.1.2` is the tag that names a release,
-not a version: given one, say so and ask for `0.1.2`. With no version, start
+The user gives it, bare: `0.1.2`. `v0.1.2` and `app/v0.1.2` are tags that name
+a release, not versions: given one, say so and ask for `0.1.2`. With no version, start
 step 1 and [ask for one](#when-the-user-gave-no-version) before the prechecks.
 
 ### When the user gave no version
@@ -266,18 +264,21 @@ now and again in the final report, then read `allowed`:
 
 ```bash
 cd "<publication-worktree>"
-rt release::prechecks <version> --branch <branch> [--check-registry-url <registry>]
+rt release::prechecks <version> --branch <branch> [--tag-prefix <tagPrefix>] [--check-registry-url <registry>]
 ```
 
+Pass `--tag-prefix` whenever `tagPrefix` is not empty. Without it, the command
+checks the tags of another project, or none.
+
 That checks the shape of the version, a clean working tree, that the tag is
-free on the remote, that the version is after the newest release tag, that
-HEAD belongs to the release branch's history, and that the registry does not
+free on the remote, that the version is after the project's newest release tag,
+that HEAD belongs to the release branch's history, and that the registry does not
 already carry it. A detached publication worktree can pass that ancestry check.
 
 `rt` is [releasetools/cli](https://github.com/releasetools/cli), v0.4.0 or
 newer, installed with `brew install releasetools/tap/releasetools-cli`. Step 2
-needs `version::bump`, which arrived in v0.4.0, and `rt version` says which is
-here. Where it is missing or older, say so and stop: every check it runs
+needs `version::bump`, which arrived in v0.4.0, and `--tag-prefix` arrived in v0.5.0.
+`rt version` says which is here. Where it is missing or older, say so and stop: every check it runs
 refuses when it cannot prove what it was asked to prove, and doing them by hand
 is how one gets skipped.
 
@@ -290,7 +291,7 @@ Choose an unused linked-worktree path outside main, and keep one writer per
 worktree. If creation fails, stop before editing.
 
 ```bash
-git worktree add --no-track -b release/v<version> "<preparation-worktree>" "$RELEASE_BASE"
+git worktree add --no-track -b release/<tag> "<preparation-worktree>" "$RELEASE_BASE"
 cd "<preparation-worktree>"
 ```
 
@@ -314,17 +315,24 @@ Then the version, with the command the project declared:
 rt version::bump <version> --command '<bump>' --manifest <manifest> --dir <path>
 ```
 
-A project that declares no `bump` is set by hand, and the pull request in step
-3 is where that is checked. Never edit a manifest to route around a bump
+A project that declares no `bump` is set by hand, in every file that `manifest`
+lists and in every file the repository generates from them. The pull request in
+step 3 is where that is checked. Never edit a manifest to route around a bump
 command that failed: a command that does not do what it says is a bug worth
 seeing.
 
 ```bash
 git diff
 git add -- <release-files>
-git commit --message "Release <version>"
-git push --set-upstream --no-follow-tags origin refs/heads/release/v<version>
+git commit --message "<subject>"
+git push --set-upstream --no-follow-tags origin refs/heads/release/<tag>
 ```
+
+`<subject>` is `Release <version>`, and also the title of the pull request in
+step 3. Where several projects are declared, it names the one released:
+`Release <project> <version>`, where `<project>` is the last part of `<path>`.
+Where the repository has a rule for commit subjects, such as a type in front,
+follow it.
 
 `<release-files>` names the reviewed files from this release, including any
 lockfile the bump command changed, and `<path>/.releasetools/mind-the-diff`
@@ -338,7 +346,7 @@ Run these commands in the preparation worktree. Record the pull request
 number as `<pr>` and use it explicitly in the remaining steps.
 
 ```bash
-gh pr create --base <branch> --title "Release <version>" --body-file "<scratchFile>"
+gh pr create --base <branch> --title "<subject>" --body-file "<scratchFile>"
 gh pr checks <pr> --watch --fail-fast
 ```
 
@@ -444,7 +452,7 @@ From the publication checkout, tag the recorded SHA. Git configuration selects
 the signing key.
 
 ```bash
-release-tag v<version> --commit "$RELEASE_SHA"
+release-tag <tag> --commit "$RELEASE_SHA"
 ```
 
 Run `release-tag` by name, as its own command, so the permission rule covers it.
@@ -519,9 +527,9 @@ When the run has finished, check that the tag it created leads back to the
 release:
 
 ```bash
-git fetch origin "refs/tags/v<version>:refs/tags/v<version>"
-git rev-parse "v<version>^{commit}"
-git log -1 --format=%B "v<version>" | git interpret-trailers --parse
+git fetch origin "refs/tags/<tag>:refs/tags/<tag>"
+git rev-parse "<tag>^{commit}"
+git log -1 --format=%B "<tag>" | git interpret-trailers --parse
 ```
 
 The tagged commit is `RELEASE_SHA`, or its `Source-Commit` trailer names

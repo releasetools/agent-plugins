@@ -513,23 +513,16 @@ async function main([command, ...args]) {
           " is not declared: add it to projects in " +
           config.CONFIG_FILE,
       );
-    const prefix = groups.length
+    const tagPrefix = groups.length
       ? config.projectTagPrefix(groups, project)
       : "";
-    if (prefix)
-      throw Error(
-        "Full release prechecks cannot verify " +
-          prefix +
-          "v{version} for " +
-          project,
-      );
     if (dispatch && projects(declared).size > 1)
       throw Error(
         "The workflow inputs cannot identify " +
           project +
           " in a multi-project dispatch",
       );
-    return { project, ...policyOf(declared) };
+    return { project, ...policyOf(declared), tagPrefix };
   }
   if (command === "impact") {
     if (args.length !== 4 || args[0] !== "--base" || args[2] !== "--commit")
@@ -556,6 +549,19 @@ async function main([command, ...args]) {
     return permissionRules(args[0]);
   if (command === "policy" && args.length === 2 && args[0] === "--commit")
     return policyOf(declaration(revision(args[1])));
+  if (command === "tag-prefix" && args.length === 3 && args[1] === "--commit") {
+    const declared = declaration(revision(args[2]));
+    const prefixes = config.projectTagPrefixes(declared?.projects ?? []);
+    if (![...prefixes.values()].includes(args[0]))
+      throw Error(
+        "no project in " +
+          config.CONFIG_FILE +
+          " is tagged " +
+          args[0] +
+          "v{version}",
+      );
+    return { tagPrefix: args[0] };
+  }
   let commits = [];
   let range;
   let repository;

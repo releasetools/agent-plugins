@@ -88,7 +88,7 @@ plugin version, so you run preflight once and not after each upgrade.
 
 | Command                                             | Tags                                                |
 | --------------------------------------------------- | --------------------------------------------------- |
-| `release-tag v<version> --commit SHA`               | one commit, where `release_tag_by` is unset         |
+| `release-tag <tag> --commit SHA`                    | one commit, where `release_tag_by` is unset         |
 | `release-tag publish --commit SHA --repository URL` | each project's version, with `release_tag_by: user` |
 
 Both sign the tag, refuse a commit that is not on the release branch and never
@@ -171,10 +171,11 @@ publish workflow to match. It also adds the workflow that runs `versions-guard`,
 skip labels, unless it is given `--skip-guards`.
 
 Projects declare tag templates in `.releasetools.yaml`. The full `release`
-procedure supports the root template `v{version}` for every policy. Full
-release dispatch requires a single declared project because the workflow
+procedure releases a single project tagged `v{version}`, and one project of
+several tagged with its own prefix, such as `app/v{version}`. A prefix needs
+`rt` v0.5.0 or newer. Full release dispatch requires a single declared project because the workflow
 inputs identify only the version and commit. The
-`tag` skill also publishes project-prefixed tags for confirmed commits under
+`tag` skill publishes the tags of confirmed commits under
 `release_tag_by: user`. When a GitHub workflow publishes on tag push, one atomic push
 can create at most three new tags. Existing remote tags do not count.
 [GitHub Actions push events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push)
