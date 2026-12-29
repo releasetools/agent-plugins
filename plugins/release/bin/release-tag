@@ -6,8 +6,11 @@
 # permission rule covers it. The remote and tag checks come from
 # releasetools/cli (src/git.bash).
 #
-#   release-tag v<version> --commit SHA   tag one confirmed release commit
+#   release-tag <tag> --commit SHA        tag one confirmed release commit
 #   release-tag publish|plan|impact|...   run that agent-tags.mjs command
+#
+# <tag> is v<version>, after the prefix that .releasetools.yaml declares for
+# the project, such as app/v1.2.3.
 #
 set -euo pipefail
 
@@ -44,19 +47,23 @@ remote_oid() {
   esac
 }
 
-if [[ "${1-}" != v[0-9]* ]]; then
+if [[ ! "${1-}" =~ ^(.*/)?v[0-9] ]]; then
   exec node "$helper" "$@"
 fi
 
 tag="$1"
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.+-]?[0-9A-Za-z][0-9A-Za-z.+-]*)?$ ]] ||
+prefix="${tag%"${tag##*/}"}"
+[[ "${tag##*/}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.+-]?[0-9A-Za-z][0-9A-Za-z.+-]*)?$ ]] ||
   fail "'$tag' is not a version tag, such as v1.2.3"
-[ "$#" = 3 ] && [ "$2" = --commit ] || fail "usage: release-tag v<version> --commit SHA"
+[ "$#" = 3 ] && [ "$2" = --commit ] || fail "usage: release-tag <tag> --commit SHA"
 commit="$3"
 [[ "$commit" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || fail "expected a full commit SHA"
 [ "$(git cat-file -t "$commit")" = commit ] || fail "$commit is not a commit"
 ref="refs/tags/$tag"
 git check-ref-format "$ref" || fail "'$tag' is not a valid tag name"
+
+# A tag with a prefix has to belong to a project that this commit declares.
+[ -z "$prefix" ] || node "$helper" tag-prefix "$prefix" --commit "$commit" >/dev/null
 
 # A repository that names who tags its releases goes through that owner.
 policy="$(node "$helper" policy --commit "$commit")"
