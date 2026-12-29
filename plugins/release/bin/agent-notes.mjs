@@ -571,7 +571,6 @@ export function insertSection(text, heading, body) {
  * this repository is ESM and the file is CommonJS.
  */
 const {
-  ABSENT,
   CONFIG_FILE: CONFIG_FILENAME,
   ConfigError,
   IGNORED,
@@ -581,19 +580,18 @@ const {
   projectTagPrefixes,
   parseVersion,
   parseYaml,
+  projectsFrom,
   settingsFrom,
 } = createRequire(import.meta.url)("./releasetools-config.cjs");
-
-export { ABSENT };
 
 export { parseYaml };
 
 /**
  * What the repository declared.
  *
- * `found` is false where there is no file. Nothing is guessed from the tree:
- * a note written into a changelog nobody named is worse than one nobody
- * wrote, so the commands say so and stop.
+ * `found` is false where there is no file, or it names no project. Nothing is
+ * guessed from the tree: a note written into a changelog nobody named is worse
+ * than one nobody wrote, so `projectNamed` takes the names from the caller.
  */
 export function readConfig(cwd) {
   const root = repositoryRoot(cwd);
@@ -612,6 +610,7 @@ export function readConfig(cwd) {
     }
     return {
       found: false,
+      release: {},
       groups: [],
       ignoreFiles: IGNORED,
       caseSensitive: false,
@@ -1232,6 +1231,24 @@ function manifestVersion(cwd, subtree) {
 }
 
 /**
+ * Whether a release that changes nothing may go on, and what to tell the user.
+ *
+ * The message names the setting because nothing here waits for an answer: a
+ * release that an agent runs has nobody to ask.
+ */
+function noChangesSince(tag, release, subtree) {
+  const allowed = release.allow_no_changes !== false;
+  const what = `Nothing changed${subtree ? ` under ${subtree}` : ""} since ${tag}`;
+  return {
+    allowed,
+    message: allowed
+      ? `⚠️ ${what}, and the release goes on. To refuse such a release, set ` +
+        `\`allow_no_changes: false\` under \`release:\` in ${CONFIG_FILENAME}.`
+      : `${what}, and ${CONFIG_FILENAME} sets \`allow_no_changes: false\`, so there is no release.`,
+  };
+}
+
+/**
  * The versions a release can take, and the part its commit titles suggest.
  *
  * Short on purpose: a model reads it to ask one question, so typed commits
@@ -1282,6 +1299,10 @@ function commandNext(shared) {
         suggested: part === "major" && released?.major === 0 ? "minor" : part,
         pending: moved ? declared : null,
         commits: changes.length,
+        noChanges:
+          previous && changes.length === 0
+            ? noChangesSince(previous.tag, readConfig(cwd).release, subtree)
+            : null,
         untyped: untyped.length,
         largestUntyped: untyped
           .slice(0, UNTYPED_LIMIT)
@@ -1343,6 +1364,29 @@ export function changesIn(cwd, range, subtree = null) {
 }
 
 /**
+ * The one project of a repository that declares none: `--path` or the root,
+ * with the changelog and the manifest the caller names. Without a changelog,
+ * the note goes in the pull request only.
+ */
+function projectNamed({ subtree, changelog, manifest }) {
+  const project = subtree ?? "./";
+  if (!changelog && !manifest) {
+    return { path: [project], manifest: [], changelog: null };
+  }
+  try {
+    const [group] = projectsFrom(
+      [{ path: project, changelog, manifest }],
+      "--changelog and --manifest",
+    );
+    return { ...group, changelog: group.changelog ?? null };
+  } catch (error) {
+    throw error instanceof ConfigError
+      ? new HelperError(error.message, EXIT_USAGE)
+      : error;
+  }
+}
+
+/**
  * What this branch changes, and which of the repository's projects it lands
  * in.
  *
@@ -1355,15 +1399,28 @@ function scope(shared) {
   const { cwd } = shared;
   const root = repositoryRoot(cwd);
   const config = readConfig(cwd);
+  if (!config.found) {
+    config.groups = [projectNamed(shared)];
+  } else if (shared.changelog || shared.manifest) {
+    throw new HelperError(
+      `${CONFIG_FILENAME} names the changelog and the manifest, so leave out --changelog and --manifest`,
+      EXIT_USAGE,
+    );
+  }
   const against = baseOf(cwd, shared.base, shared.pullRequest);
   const forkPoint = git(["merge-base", against, "HEAD"], { cwd }).trim();
   const range = `${forkPoint}..HEAD`;
   const changes = changesIn(cwd, range);
   const files = changedFiles(cwd, forkPoint);
   const all = projectsIn(root, config);
+  if (!config.found && git(["tag", "--list", "*/v[0-9]*"], { cwd }).trim()) {
+    // Which prefix is this project's is unknown, so no version of it can be
+    // called unreleased.
+    all[0].prefix = undefined;
+  }
   const part = requiredPart(changes);
   const entryPerChange = !config.except.includes("changelog-per-change");
-  const upgrades = !config.except.includes("mind-the-diff");
+  const upgrades = config.found && !config.except.includes("mind-the-diff");
 
   const projects = all
     .filter((project) => !shared.subtree || project.path === shared.subtree)
@@ -1398,7 +1455,9 @@ function scope(shared) {
           )
         : {
             upgradeFile: null,
-            upgradeFileWhy: `${CONFIG_FILENAME} excepts mind-the-diff`,
+            upgradeFileWhy: config.found
+              ? `${CONFIG_FILENAME} excepts mind-the-diff`
+              : `no project is declared in ${CONFIG_FILENAME}`,
           };
       return {
         path: project.path,
@@ -1476,21 +1535,7 @@ function isReleased(cwd, project, version) {
 }
 
 function commandChange(shared) {
-  const { cwd, stdout, stderr } = shared;
-  const config = readConfig(cwd);
-  if (!config.found) {
-    write(stderr, `agent-notes: ${ABSENT}`);
-    write(
-      stdout,
-      JSON.stringify(
-        { config: { file: CONFIG_FILENAME, found: false }, projects: [] },
-        null,
-        2,
-      ),
-    );
-    return EXIT_OK;
-  }
-
+  const { cwd, stdout } = shared;
   const found = scope(shared);
   const noteFile = notePath(cwd);
   fs.writeFileSync(noteFile, "");
@@ -1556,21 +1601,7 @@ function ensureUpgradeGuide(file) {
 }
 
 function commandNote(shared) {
-  const { cwd, stdout, stderr } = shared;
-  const declaredProjects = readConfig(cwd);
-  if (!declaredProjects.found) {
-    write(stderr, `agent-notes: ${ABSENT}`);
-    write(
-      stdout,
-      JSON.stringify(
-        { config: { file: CONFIG_FILENAME, found: false }, wrote: [] },
-        null,
-        2,
-      ),
-    );
-    return EXIT_OK;
-  }
-
+  const { cwd, stdout } = shared;
   const noteFile = notePath(cwd);
   const drafted = shared.none ? "" : readNote(noteFile);
   const note = shared.none
@@ -1830,11 +1861,13 @@ A release, from the changes that went into it:
       commit. Clears the scratch file, so a run that fails leaves nothing to
       publish.
 
-  node ${invocation} next [--since <tag>]
+  node ${invocation} next [--since <tag>] [--path <dir>]
       The patch, minor and major versions after the previous tag, as JSON,
       with the part the commit titles suggest, null when none calls for a
       release, and the largest ${UNTYPED_LIMIT} commits whose title says no type. pending
       is the manifest's version when it is already past the previous tag.
+      noChanges is null, or says that nothing changed since that tag and
+      whether allow_no_changes in ${CONFIG_FILENAME} lets the release go on.
       Writes nothing.
 
   node ${invocation} evidence <sha> [--pulls]
@@ -1863,6 +1896,12 @@ A release, from the changes that went into it:
       On 'change' and 'note': the one project to act on, rather than every
       project this branch touched.
 
+  --changelog <file> [--manifest <file>]...
+      On 'change' and 'note', where ${CONFIG_FILENAME} declares no project: the
+      changelog the entry goes in and each file that declares the version,
+      inside the project's own directory. Without --changelog the note goes in
+      the pull request only.
+
 Everything about which projects exist, where each keeps its version and its
 changelog, and which conventions the repository follows is read from
 ${CONFIG_FILENAME}. Nothing here is configured twice.
@@ -1884,6 +1923,8 @@ export function main(argv, options = {}) {
         path: { type: "string" },
         base: { type: "string" },
         section: { type: "string" },
+        changelog: { type: "string" },
+        manifest: { type: "string", multiple: true },
         pr: { type: "string" },
         pulls: { type: "boolean" },
         none: { type: "boolean" },
@@ -1911,6 +1952,8 @@ export function main(argv, options = {}) {
     at: values.at?.trim() || undefined,
     base: values.base?.trim() || undefined,
     section: values.section?.trim() || undefined,
+    changelog: values.changelog?.trim() || undefined,
+    manifest: values.manifest,
     subtree: null,
     pulls: values.pulls === true,
     pullRequest: values.pr?.trim() || undefined,

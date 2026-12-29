@@ -153,14 +153,15 @@ release:
   registry: https://pypi.org/pypi/my-package/{version}/json
 ```
 
-| key        | what it is                                                  | default                        |
-| ---------- | ----------------------------------------------------------- | ------------------------------ |
-| `branch`   | what a release is cut from                                  | the remote's default branch    |
-| `merge`    | how the pull request lands: squash, rebase or merge         | `squash`                       |
-| `checks`   | the workflow that must be green on the release commit       | none, and the wait is skipped  |
-| `publish`  | the workflow that publishes, watched to the end             | none, and it stops at the push |
-| `trigger`  | what starts `publish`: `tag`, `dispatch`, or a list of both | `tag`                          |
-| `registry` | a URL that must 404 before releasing                        | none                           |
+| key                | what it is                                                  | default                        |
+| ------------------ | ----------------------------------------------------------- | ------------------------------ |
+| `branch`           | what a release is cut from                                  | the remote's default branch    |
+| `merge`            | how the pull request lands: squash, rebase or merge         | `squash`                       |
+| `checks`           | the workflow that must be green on the release commit       | none, and the wait is skipped  |
+| `publish`          | the workflow that publishes, watched to the end             | none, and it stops at the push |
+| `trigger`          | what starts `publish`: `tag`, `dispatch`, or a list of both | `tag`                          |
+| `registry`         | a URL that must 404 before releasing                        | none                           |
+| `allow_no_changes` | whether a release may hold no change since the previous one | `true`, with a warning         |
 
 Under `tag` the plugin pushes the signed tag and the push starts `publish`.
 Under `dispatch` it runs `publish` with the version and the release commit, and
@@ -177,6 +178,17 @@ inputs identify only the version and commit. The
 `release_tag_by: user`. When a GitHub workflow publishes on tag push, one atomic push
 can create at most three new tags. Existing remote tags do not count.
 [GitHub Actions push events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push)
+
+A release that holds no change since the previous one goes on, with a warning.
+To refuse one, set `allow_no_changes`:
+
+```yaml
+release:
+  allow_no_changes: false
+```
+
+Neither value makes `release` ask or wait, so an agent can run it unattended. A
+first release is never refused for this.
 
 A repository without the file can still be released. It counts as one project at
 its root, tagged `v{version}`, and the defaults above hold. `release` asks which
@@ -231,9 +243,13 @@ Which projects those are, where each keeps its version and its changelog, and
 whether the repository writes entries per change at all are read from
 `.releasetools.yaml` at the repository root, the file every releasetools tool
 reads. A note that lands in the wrong package's changelog is worse than no
-note, and that file is what stands between the two. A repository without one
-is told so and nothing is written; `npx @releasetools/config adopt` writes a
-starter.
+note, and that file is what stands between the two.
+
+In a repository without the file, `write` asks which changelog the note goes
+in, or whether it goes only in the pull request. It offers to save the answer
+in `.releasetools.yaml`, so that it asks once. Where nobody can answer, the note
+goes only in the pull request. `npx @releasetools/config adopt` writes a starter
+file with every setting listed.
 
 It never writes a manifest version. Where a project's version is one that was
 already released, it says so and names what the change asks for instead, and

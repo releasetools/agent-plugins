@@ -292,6 +292,10 @@ function releaseFrom(value, where) {
   if (tagBy !== null) {
     declared.release_tag_by = tagBy;
   }
+  const noChanges = value['allow_no_changes'];
+  if (noChanges !== undefined && noChanges !== null) {
+    declared.allow_no_changes = boolean(noChanges, `${where} allow_no_changes`);
+  }
   return declared;
 }
 

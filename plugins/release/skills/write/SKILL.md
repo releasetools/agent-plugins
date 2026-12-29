@@ -16,6 +16,7 @@ allowed-tools:
   - Bash(git diff:*)
   - Bash(git status:*)
   - Bash(git log:*)
+  - Bash(git ls-files:*)
   - Read
   - Write
   - Edit
@@ -58,15 +59,67 @@ Which projects, which changelogs and which conventions all come from
 a note that lands in the wrong package's changelog is worse than no note, and
 the file is the only thing standing between those two outcomes.
 
-`config.found` is false where the repository has no such file. Say that, say
-that `npx @releasetools/config adopt` writes a starter one, and stop. Nothing
-here guesses at a project.
+`config.found` is false where the repository has no such file, or the file
+names no project. Then [ask where the note goes](#when-the-repository-declares-nothing)
+before step 2.
 
 `--pr <number>` once the pull request exists: the branch is then measured
 from the branch the pull request merges into, which for a stacked pull
 request is the one below it. Before then, `--base <ref>` when the branch is
 not against the default branch. `--base` wins where both are given. `--path
 <dir>` to act on one project when the change touched several.
+
+### When the repository declares nothing
+
+List the changelogs, and find the file beside each one that declares the
+project's version, such as `package.json` or `pyproject.toml`:
+
+```bash
+git ls-files '*CHANGELOG.md'
+```
+
+Ask both questions at once, with AskUserQuestion where the client has it:
+
+1. **Which changelog does this note go in?** Offer each one the change could
+   belong to, the likeliest first, and "only the pull request". With no
+   changelog in the repository, skip this question: the answer is the pull
+   request.
+2. **Save the answer in `.releasetools.yaml`, so that nobody is asked again?**
+   Say that every releasetools tool reads that file. Skip this question when no
+   file declares the version, because the file has to name one.
+
+Where nobody can answer, such as a run that another agent or a schedule
+started, do not wait. Go on as for "only the pull request", without saving it. In
+step 5, say that no changelog was written and show the YAML below, filled in, as
+the way to choose one.
+
+**To save it,** write this file at the repository root, or add `projects` to the
+one that is there. `manifest` is the file that declares the version, or a list
+of them. Leave out `changelog` when the answer is "only the pull request":
+
+```yaml
+# How this repository releases, read by every releasetools tool.
+#
+# Conventions: https://github.com/releasetools/conventions
+# Tools:       https://github.com/releasetools
+projects:
+  - path: ./
+    manifest: package.json
+    changelog: CHANGELOG.md
+```
+
+For a project in a subdirectory, `path` is that directory and the other two are
+names inside it. Then run `change` again, with neither option below, and go on
+as for any other repository. The file is part of this change.
+
+**Without saving it,** name the same files on `change`, which you run again now,
+and on `note` in step 4. Add `--path <dir>` for a project in a subdirectory:
+
+```bash
+node "<helper>" change --changelog CHANGELOG.md --manifest package.json
+```
+
+For "only the pull request", leave both options out.
 
 ## 2. Rule on the change
 
@@ -94,8 +147,8 @@ the category, and the version is the manifest's business.
 
 ## 3. A breaking change writes its upgrade entry
 
-Skip to step 4 if `breaking` is false or `config.except` includes
-`mind-the-diff`.
+Skip to step 4 if `breaking` is false, `config.found` is false or
+`config.except` includes `mind-the-diff`.
 
 The note says that something broke. The upgrade entry tells a reader, or the
 agent working for them, which of their own files the break touches and what
@@ -171,11 +224,12 @@ README text and adds the prompt only once.
 
 Check `skipped` for any changelog entries that need attention.
 
-| why                            | what to do                                                                         |
-| ------------------------------ | ---------------------------------------------------------------------------------- |
-| `is already released`          | the version has not moved yet. Bump it to what the line names, then run this again |
-| `excepts changelog-per-change` | the repository collates at release, so the block is the whole job                  |
-| `declares no changelog`        | the project keeps none, so the block is the whole job                              |
+| why                            | what to do                                                                                                                    |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `is already released`          | the version has not moved yet. Bump it to what the line names, then run this again                                            |
+| `excepts changelog-per-change` | the repository collates at release, so the block is the whole job                                                             |
+| `declares no changelog`        | the project keeps none, so the block is the whole job                                                                         |
+| `no declared tag namespace`    | the tags carry a prefix. Leave the changelog alone, and say that `.releasetools.yaml` has to list each project with its `tag` |
 
 This never writes a manifest. Which version a change earns is a different
 question from what the change did, and the guards in

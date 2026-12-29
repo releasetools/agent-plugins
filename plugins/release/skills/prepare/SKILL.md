@@ -60,6 +60,9 @@ are listed in `skippedTags`. Where version tags exist and none leads back
 here, the command stops and asks for `--since`, because taking the whole
 history would be a guess.
 
+When `commits` is empty and `firstRelease` is false, skip pass 2. The body is
+one line, `No changes since <previous tag>.`, and pass 3 writes it.
+
 Add `--path <dir>` when the thing being released is a subtree rather than the
 repository: a plugin in a monorepo, a package in a workspace. The range then
 covers only the commits that touched it, the entry lands in

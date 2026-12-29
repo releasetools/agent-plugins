@@ -97,6 +97,10 @@ A repository declaring several projects releases one of them at a time. Take
 the one the user named, as `--path <dir>` or in words, and ask when they named
 none rather than guessing. `<path>` below is that project's `path`.
 
+`allow_no_changes`, also under `release:`, says whether a release may hold no
+change since the previous one. Unset, it may, with a warning. Step 1
+checks it.
+
 ### When the repository declares nothing
 
 `check-project` in step 1 prints `"configured": false` where the release branch
@@ -156,13 +160,13 @@ A fetch that rejects only a floating tag, such as `v1`, is not a refusal.
 
 Choose which version to recommend from the first row that matches:
 
-| `next` printed                            | recommend                                      |
-| ----------------------------------------- | ---------------------------------------------- |
-| `commits` is 0                            | nothing: say there is nothing to release, stop |
-| `versions` is null                        | nothing: ask the user to type a version        |
-| `pending` is set                          | `pending`, which the changes already claimed   |
-| `untyped` is 0, or `suggested` is `major` | `suggested`, or patch when it is null          |
-| anything else                             | the larger of `suggested` and your own ruling  |
+| `next` printed                            | recommend                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `commits` is 0                            | nothing: say there is nothing to release and that naming a version releases anyway, stop |
+| `versions` is null                        | nothing: ask the user to type a version                                                  |
+| `pending` is set                          | `pending`, which the changes already claimed                                             |
+| `untyped` is 0, or `suggested` is `major` | `suggested`, or patch when it is null                                                    |
+| anything else                             | the larger of `suggested` and your own ruling                                            |
 
 Rule from the titles and sizes in `largestUntyped`: a removed or changed
 interface is major, or minor under `0.y.z`; a new capability is minor; the rest
@@ -243,6 +247,22 @@ only when it belongs to this release and is clean. Never borrow another
 agent's worktree.
 
 With no version yet, [ask for one](#when-the-user-gave-no-version) now.
+
+With the version known, check that something changed since the previous
+release. Skip the command if choosing the version already ran it. Use `--path`
+only for a project below the repository root:
+
+```bash
+cd "<publication-worktree>"
+node "<notes-helper>" next [--path <path>]
+```
+
+When `noChanges` is null, go on. Otherwise print its `message` word for word,
+now and again in the final report, then read `allowed`:
+
+- **true:** go on with the release. The message is a warning. Ask nothing and
+  wait for nothing: an agent may be running this release with nobody to answer.
+- **false:** stop. The repository refuses such a release.
 
 ```bash
 cd "<publication-worktree>"
