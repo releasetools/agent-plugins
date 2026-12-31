@@ -116,7 +116,10 @@ agy plugin install https://github.com/releasetools/agent-plugins
 That `plugin.json` is the [Agent Plugins v1](https://agent-plugins.org) portable
 format, and it carries only the fields that schema names: an unknown field is a
 validation failure there rather than something ignored. It is generated from
-`.claude-plugin/plugin.json` and compared byte for byte by the validator, for
+`.claude-plugin/plugin.json` and the optional `hooks` field in
+`.codex-plugin/plugin.json`. Codex reads the root manifest first, so sync
+copies that field to `extensions.com.openai.hooks`. The validator compares
+the result byte for byte, for
 the reason the catalogs are. A third place to write the version is a third
 place for it to be wrong, and this one is read after a `git clone` rather than
 through a catalog that would have caught it.

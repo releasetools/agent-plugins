@@ -110,8 +110,8 @@ What was taken is written to
 `${XDG_STATE_HOME:-$HOME/.local/state}/releasetools-mutex/agent-locks.json`, and
 a `UserPromptSubmit` hook reads it between turns: it asks the agent to check with
 you ten minutes before a lock lapses, again at two, and says so once when one
-has expired. No database round trip, and nothing to wire up. A deadline that has
-to be asked about is a deadline nobody sees.
+has expired. The check uses local state. In the Codex CLI, open `/hooks`
+to review and trust the Mutex reminder before use.
 
 ## License
 

@@ -118,10 +118,10 @@ export function codexEntry(manifest) {
  * Only the fields the portable schema names: an unknown one is a validation
  * failure there rather than something ignored, which is why this is generated
  * from the plugin's own manifest instead of being a third place to edit.
- * `${PLUGIN_ROOT}` and an `extensions` block exist in that format and nothing
- * here needs either.
+ * Codex prefers the root manifest over .codex-plugin/plugin.json. Publish
+ * the same hook source there, but only when the plugin declares it for Codex.
  */
-export function portableManifest(manifest) {
+export function portableManifest(manifest, hooks = undefined) {
   return withoutUndefined({
     $schema: PORTABLE_SCHEMA,
     name: manifest.name,
@@ -132,6 +132,7 @@ export function portableManifest(manifest) {
     repository: manifest.repository,
     license: manifest.license,
     keywords: manifest.keywords,
+    extensions: hooks === undefined ? undefined : { "com.openai": { hooks } },
   });
 }
 

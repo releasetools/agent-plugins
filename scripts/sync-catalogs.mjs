@@ -179,7 +179,10 @@ function writePortable(at, label, changed, check) {
   let wanted;
   try {
     wanted = serializeJson(
-      portableManifest(readJson(path.join(at, CLAUDE_MANIFEST))),
+      portableManifest(
+        readJson(path.join(at, CLAUDE_MANIFEST)),
+        readJson(path.join(at, CODEX_MANIFEST)).hooks,
+      ),
     );
   } catch {
     return;
