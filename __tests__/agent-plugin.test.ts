@@ -121,6 +121,15 @@ describe("the plugin this repository publishes", () => {
     expect(validatePlugin({ root: PLUGIN }).errors).toEqual([]);
   });
 
+  it("publishes the mutex reminder through both Codex manifests", () => {
+    const read = (file: string) =>
+      JSON.parse(fs.readFileSync(path.join(PLUGIN, file), "utf8"));
+    const hooks = read(".codex-plugin/plugin.json").hooks;
+    expect(hooks).toBe("./hooks/hooks.json");
+    expect(read("plugin.json").extensions["com.openai"].hooks).toBe(hooks);
+    expect(read(hooks).hooks.UserPromptSubmit).toHaveLength(1);
+  });
+
   it("ships one canonical skills directory, not a copy per product", () => {
     expect(fs.lstatSync(path.join(PLUGIN, "skills")).isSymbolicLink()).toBe(
       false,
@@ -218,6 +227,13 @@ describe("validatePlugin", () => {
     const root = build({ skillName: "locks" });
     expect(validatePlugin({ root }).errors).toEqual([
       expect.stringContaining("is named 'locks'"),
+    ]);
+  });
+
+  it("rejects a root manifest that lost the Codex hook declaration", () => {
+    const root = build({ codex: { hooks: "./hooks/hooks.json" } });
+    expect(validatePlugin({ root }).errors).toEqual([
+      expect.stringContaining("hooks from .codex-plugin/plugin.json"),
     ]);
   });
 

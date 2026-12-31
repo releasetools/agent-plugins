@@ -1599,7 +1599,7 @@ export function commandStatusline(options = {}) {
 }
 
 /**
- * The unprompted half: a Claude Code `UserPromptSubmit` hook.
+ * The unprompted half: a Claude Code and Codex `UserPromptSubmit` hook.
  *
  * Never fails and never blocks a prompt. A reminder that a lock is running out
  * is worth having; a hook that can refuse the user's next message because a
@@ -1784,7 +1784,7 @@ Commands:
                    (--all also lists what everybody else is holding)
   show             What this machine wrote down, without asking the table
   statusline       One line for a status line; empty when nothing is held
-  nudge            Claude Code UserPromptSubmit hook: warn before a lock lapses
+  nudge            UserPromptSubmit hook: warn before a lock lapses
   forget <id>      Drop a recorded lock without touching the lock itself
 
 Options:

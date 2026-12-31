@@ -5,6 +5,10 @@ Newest release first. Each says what changed, and the choices behind it.
 Everything up to 0.4.1 was read back out of the commits, because the plugin
 shipped four releases before it kept a changelog.
 
+## 0.5.1 - 2026-12-31
+
+Codex can now discover Mutex lock expiry reminders. Review and trust the Mutex hook in `/hooks` to receive reminders before a lock expires.
+
 ## 0.5.0 - 2026-11-09
 
 Codex runs `$mutex:lock`, `$mutex:unlock`, `$mutex:renew`, `$mutex:status`,

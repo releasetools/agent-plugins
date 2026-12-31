@@ -202,26 +202,28 @@ export function validatePlugin({
     }
   }
 
-  validatePortableManifest(root, claude, errors);
+  validatePortableManifest(root, claude, codex, errors);
   validateSkills(root, errors);
   const commands = validateCommands(root, errors);
   validateHelp(root, name, commands, errors);
   validateNoProductCopies(root, errors);
+  if (codex?.hooks === "./" + HOOKS && !fs.existsSync(path.join(root, HOOKS))) {
+    errors.push(`${CODEX_MANIFEST} references missing ${HOOKS}`);
+  }
   validateHooks(root, errors);
 
   return { version: versions.codex ?? versions.claude ?? null, errors };
 }
 
 /**
- * `plugin.json`, which is how every agent that is not Claude Code or Codex
- * finds the plugin at all.
+ * Codex also reads the portable manifest, including its hook source.
  *
  * Generated from the plugin's own manifest and compared byte for byte, for the
  * reason the catalogs are: a third place to write the version is a third place
  * for it to be wrong, and this one is read after a `git clone` rather than
  * through a catalog that would have caught it.
  */
-function validatePortableManifest(root, claude, errors) {
+function validatePortableManifest(root, claude, codex, errors) {
   let text;
   try {
     text = fs.readFileSync(path.join(root, PORTABLE_MANIFEST), "utf8");
@@ -233,9 +235,9 @@ function validatePortableManifest(root, claude, errors) {
     // Its source could not be read, and that is already an error.
     return;
   }
-  if (text !== serializeJson(portableManifest(claude))) {
+  if (text !== serializeJson(portableManifest(claude, codex?.hooks))) {
     errors.push(
-      `${PORTABLE_MANIFEST} is not what ${CLAUDE_MANIFEST} describes. Run \`npm run sync\`.`,
+      `${PORTABLE_MANIFEST} is not what ${CLAUDE_MANIFEST} describes with hooks from ${CODEX_MANIFEST}. Run \`npm run sync\`.`,
     );
   }
 }
