@@ -58,8 +58,8 @@ technical-writer's `write-technical-prose` skill. Both stop after writing
 their files or updating the requested pull request description. Neither
 commits, tags, pushes, publishes, or picks a version.
 
-`release` also needs [releasetools/cli](https://github.com/releasetools/cli)
-v0.4.0 or newer for its checks and bump, and authenticated `gh` for the pull
-request and workflows. It reads the bundled `prepare` skill for its entry.
+`release` uses the bundled Node.js helper for prechecks, version bumps
+and workflow waits. It needs authenticated `gh` and any tools the project's
+`bump` command uses. It reads the bundled `prepare` skill for its entry.
 Releases with the `tag` trigger publish with the bundled `release-tag` command to
 the default remote, which must match the selected release remote.

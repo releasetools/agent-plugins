@@ -12,7 +12,6 @@ allowed-tools:
   - Bash(git:*)
   - Bash(gh:*)
   - Bash(glab:*)
-  - Bash(rt:*)
   - Bash(release-tag *)
   - Bash(gw ci-retry *)
   - Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/agent-notes.mjs:*)
@@ -120,7 +119,7 @@ none. Then use them wherever a step reads `manifest`, `changelog`, `checks` or
 `publish`, for this release only, with these differences:
 
 - **The version:** set it in every file the user confirmed, by hand or with the
-  ecosystem's own command, in place of `rt version::bump`. Then run the search
+  ecosystem's own command, in place of the bundled bump command. Then run the search
   again for the previous version: no file that declares it may be left.
 - **No changelog:** in step 2, run the three passes of the prepare skill, but
   not its `section` command, which creates `CHANGELOG.md`. Write the body to a
@@ -208,7 +207,9 @@ Now read `.releasetools.yaml` in the main checkout and resolve `<branch>`.
 Where there is none, `<branch>` is the default branch and `<path>` is `./`.
 Configuration in an unrelated feature worktree does not select the release.
 
-Resolve `../../bin/agent-tags.mjs` relative to this skill as `<tag-helper>`.
+Resolve `../../bin/agent-tags.mjs` and `../../bin/agent-release.mjs` relative to
+this skill as `<tag-helper>` and `<release-helper>`. Use their absolute paths.
+Run the release helper from the root of the indicated worktree.
 Resolve the fetched release tip to `RELEASE_BASE`. Read its release settings with
 `git show "$RELEASE_BASE:.releasetools.yaml"`. Require its branch setting
 (defaulting to the remote default) to select the same branch. Use its project
@@ -264,23 +265,16 @@ now and again in the final report, then read `allowed`:
 
 ```bash
 cd "<publication-worktree>"
-rt release::prechecks <version> --branch <branch> [--tag-prefix <tagPrefix>] [--check-registry-url <registry>]
+node "<release-helper>" prechecks <version> --commit "$RELEASE_BASE" --path "<path>" --branch "<branch>" --remote origin
 ```
 
-Pass `--tag-prefix` whenever `tagPrefix` is not empty. Without it, the command
-checks the tags of another project, or none.
-
-That checks the shape of the version, a clean working tree, that the tag is
-free on the remote, that the version is after the project's newest release tag,
-that HEAD belongs to the release branch's history, and that the registry does not
-already carry it. A detached publication worktree can pass that ancestry check.
-
-`rt` is [releasetools/cli](https://github.com/releasetools/cli), v0.4.0 or
-newer, installed with `brew install releasetools/tap/releasetools-cli`. Step 2
-needs `version::bump`, which arrived in v0.4.0, and `--tag-prefix` arrived in v0.5.0.
-`rt version` says which is here. Where it is missing or older, say so and stop: every check it runs
-refuses when it cannot prove what it was asked to prove, and doing them by hand
-is how one gets skipped.
+The helper reads the project's tag prefix and registry from the pinned
+configuration and substitutes the bare version in the registry URL.
+It requires a clean checkout at the release base, a valid version after
+the newest remote release in that namespace, a free tag and a commit in
+the fetched branch's history. A detached checkout can pass. Finish an open
+prerelease series before starting another. Only HTTP 404 proves that a
+configured registry does not carry the version. Stop on any refusal.
 
 ## 2. Prepare in a linked worktree
 
@@ -312,8 +306,12 @@ back out.
 Then the version, with the command the project declared:
 
 ```bash
-rt version::bump <version> --command '<bump>' --manifest <manifest> --dir <path>
+node "<release-helper>" bump <version> --commit "$RELEASE_BASE" --path "<path>"
 ```
+
+The helper runs the committed `bump` command in the project directory and
+checks the version in every declared manifest. It skips the command when
+all already declare that version. Review the command before running it.
 
 A project that declares no `bump` is set by hand, in every file that `manifest`
 lists and in every file the repository generates from them. The pull request in
@@ -402,7 +400,7 @@ candidate and needs its own verification.
 
 ```bash
 cd "<publication-worktree>"
-rt github::await_workflow "$RELEASE_SHA" <checks>
+node "<release-helper>" await-workflow "$RELEASE_SHA" "<checks>"
 ```
 
 When it fails, see whether the job [got no runner](#when-github-has-no-runner)
