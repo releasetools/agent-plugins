@@ -5,6 +5,12 @@ Newest release first. Each says what changed, and the choices behind it.
 The standalone release-notes plugin's releases are in
 [RELEASE-NOTES-CHANGELOG.md](RELEASE-NOTES-CHANGELOG.md).
 
+## 0.26.0 - 2026-12-31
+
+### Added
+
+`/release:release` now checks the release, runs the project’s version bump and waits for GitHub Actions without requiring a separate `rt` installation. It verifies the requested version in every declared manifest.
+
 ## 0.25.0 - 2026-12-29
 
 ### Added

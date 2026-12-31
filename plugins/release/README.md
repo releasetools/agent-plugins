@@ -128,10 +128,9 @@ The config reader ships with the plugin; it needs no `npm install`.
 0.7.1 or newer, which installs as `technical-writer@mihaibojin`. Claude Code
 installs it with `release`; in Codex, install it yourself.
 
-`release` also needs [releasetools/cli](https://github.com/releasetools/cli)
-v0.4.0 or newer for the checks and bump
-(`brew install releasetools/tap/releasetools-cli`), and authenticated `gh`
-for the pull request and workflows. The signed tag is published with
+`release` uses the bundled Node.js helper for prechecks, version bumps
+and workflow waits. It needs authenticated `gh` and any tools the project's
+`bump` command uses. The signed tag is published with
 `release-tag` to `checkout.defaultRemote`, or the sole remote when that setting is
 absent. That remote must match the release remote. A refusal stops the release.
 
@@ -172,8 +171,7 @@ skip labels, unless it is given `--skip-guards`.
 
 Projects declare tag templates in `.releasetools.yaml`. The full `release`
 procedure releases a single project tagged `v{version}`, and one project of
-several tagged with its own prefix, such as `app/v{version}`. A prefix needs
-`rt` v0.5.0 or newer. Full release dispatch requires a single declared project because the workflow
+several tagged with its own prefix, such as `app/v{version}`. Full release dispatch requires a single declared project because the workflow
 inputs identify only the version and commit. The
 `tag` skill publishes the tags of confirmed commits under
 `release_tag_by: user`. When a GitHub workflow publishes on tag push, one atomic push
@@ -212,13 +210,13 @@ own linked checkouts. A release from another branch uses a separate
 publication worktree too, and its preparation branch starts at that release
 branch's fetched tip.
 
-|     |                                                                                                         |
-| --- | ------------------------------------------------------------------------------------------------------- |
-| 1   | reserve the main checkout, synchronize it, then run `rt release::prechecks` in the publication checkout |
-| 2   | create a linked release worktree, prepare the notes and version, review the files, commit and push      |
-| 3   | the pull request, with the changelog entry as its body, and its checks watched                          |
-| 4   | merge the recorded PR, synchronize main and verify the exact merged commit                              |
-| 5   | under `tag`, sign and push a tag naming that commit; under `dispatch`, run the workflow that tags it    |
+|     |                                                                                                       |
+| --- | ----------------------------------------------------------------------------------------------------- |
+| 1   | reserve the main checkout, synchronize it, then run the bundled prechecks in the publication checkout |
+| 2   | create a linked release worktree, prepare the notes and version, review the files, commit and push    |
+| 3   | the pull request, with the changelog entry as its body, and its checks watched                        |
+| 4   | merge the recorded PR, synchronize main and verify the exact merged commit                            |
+| 5   | under `tag`, sign and push a tag naming that commit; under `dispatch`, run the workflow that tags it  |
 
 The release tag leads back to the PR's merged commit even if the default
 branch advances during verification. Under `dispatch` it names that commit, or

@@ -760,7 +760,7 @@ test("the full release checks every ownership mode before the prechecks", () => 
   const release = read("release");
   expect(release.indexOf("For every release_tag_by")).toBeGreaterThan(0);
   expect(release.indexOf("For every release_tag_by")).toBeLessThan(
-    release.indexOf("rt release::prechecks <version>"),
+    release.indexOf('node "<release-helper>" prechecks <version>'),
   );
   expect(release).toMatch(
     /check-project "<path>" --commit "\$RELEASE_BASE" \[--dispatch\]/,
